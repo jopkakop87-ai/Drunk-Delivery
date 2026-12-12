@@ -31,7 +31,12 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 document.body.appendChild(renderer.domElement);
+
+const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.55);
+scene.add(hemiLight);
 
 const trailParticles = [];
 let lastTrailSpawn = 0;

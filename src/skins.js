@@ -184,6 +184,19 @@ export function applySkinToModel(model, skinId) {
     model.pantsMat.color.setHex(skin.pants);
   }
 
+  // Recolor cap visor (козырёк) to match shirt color variant
+  if (model.visorMat?.color) {
+    const base = new THREE.Color(skin.shirt);
+    const darker = base.clone().multiplyScalar(0.75);
+    model.visorMat.color.copy(darker);
+  }
+
+  // Recolor backpack to a complementary skin-derived color
+  if (model.backpackMat?.color) {
+    const bpColor = new THREE.Color(skin.shirt).offsetHSL(0, -0.1, -0.2);
+    model.backpackMat.color.copy(bpColor);
+  }
+
   if (!model.skinAccessories) {
     model.skinAccessories = {};
     const headband = buildHeadband();

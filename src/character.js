@@ -25,18 +25,91 @@ export class Courier {
     torso.castShadow = true;
     this.bodyMesh.add(torso);
 
+    // Backpack (термосумка)
+    const backpackGroup = new THREE.Group();
+    const bpMat = new THREE.MeshLambertMaterial({ color: 0x2e7d32 });
+    this.backpackMat = bpMat;
+    const bpBox = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.4), bpMat);
+    bpBox.position.set(0, 1.05, 0.48);
+    bpBox.castShadow = true;
+    backpackGroup.add(bpBox);
+
+    const strapGeo = new THREE.BoxGeometry(0.06, 0.7, 0.06);
+    const strapMatL = new THREE.MeshLambertMaterial({ color: 0x333333 });
+    const s1 = new THREE.Mesh(strapGeo, strapMatL);
+    s1.position.set(-0.28, 1.15, 0.06);
+    backpackGroup.add(s1);
+    const s2 = new THREE.Mesh(strapGeo, strapMatL);
+    s2.position.set(0.28, 1.15, 0.06);
+    backpackGroup.add(s2);
+
+    // Reflective strip on backpack
+    const reflStrip = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.04, 0.42), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    reflStrip.position.set(0, 1.28, 0.69);
+    backpackGroup.add(reflStrip);
+
+    this.bodyMesh.add(backpackGroup);
+
+    // Head pivot for bobbing animation
+    this.headPivot = new THREE.Group();
+    this.headPivot.position.y = 1.95;
+    this.bodyMesh.add(this.headPivot);
+
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), skinMat);
-    head.position.y = 1.95;
     head.castShadow = true;
-    this.bodyMesh.add(head);
+    this.headPivot.add(head);
 
+    // Eyes (whites + pupils) on face front (-Z direction)
+    const eyeWhiteGeo = new THREE.SphereGeometry(0.055, 8, 6);
+    const eyeWhiteMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const pupilGeo = new THREE.SphereGeometry(0.03, 6, 4);
+    const pupilMat = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+
+    this.leftEyeWhite = new THREE.Mesh(eyeWhiteGeo, eyeWhiteMat);
+    this.leftEyeWhite.position.set(-0.12, 0.05, -0.3);
+    this.headPivot.add(this.leftEyeWhite);
+    this.leftEyePupil = new THREE.Mesh(pupilGeo, pupilMat);
+    this.leftEyePupil.position.set(-0.12, 0.05, -0.34);
+    this.headPivot.add(this.leftEyePupil);
+
+    this.rightEyeWhite = new THREE.Mesh(eyeWhiteGeo, eyeWhiteMat);
+    this.rightEyeWhite.position.set(0.12, 0.05, -0.3);
+    this.headPivot.add(this.rightEyeWhite);
+    this.rightEyePupil = new THREE.Mesh(pupilGeo, pupilMat);
+    this.rightEyePupil.position.set(0.12, 0.05, -0.34);
+    this.headPivot.add(this.rightEyePupil);
+
+    // Eyelids for blink (thin boxes that slide down to cover eyes)
+    const eyelidMat = new THREE.MeshLambertMaterial({ color: 0xffcc99 });
+    this.leftEyelid = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.065, 0.04), eyelidMat);
+    this.leftEyelid.position.set(-0.12, 0.13, -0.32);
+    this.headPivot.add(this.leftEyelid);
+    this.rightEyelid = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.065, 0.04), eyelidMat);
+    this.rightEyelid.position.set(0.12, 0.13, -0.32);
+    this.headPivot.add(this.rightEyelid);
+
+    // Nose
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), new THREE.MeshLambertMaterial({ color: 0xff7043 }));
-    nose.position.set(0, 1.92, -0.32);
-    this.bodyMesh.add(nose);
+    nose.position.set(0, -0.02, -0.32);
+    this.headPivot.add(nose);
 
+    // Cap + visor (козырёк) on front of head
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.14, 12), shirtMat);
-    cap.position.y = 2.2;
-    this.bodyMesh.add(cap);
+    cap.position.y = 0.25;
+    this.headPivot.add(cap);
+
+    // Visor / козырёк — flat half-disc sticking out the front of the cap
+    const visorShape = new THREE.Shape();
+    visorShape.absarc(0, 0, 0.34, -Math.PI * 0.55, Math.PI * 0.55, false);
+    visorShape.lineTo(-0.08, 0);
+    visorShape.closePath();
+    const visorGeo = new THREE.ExtrudeGeometry(visorShape, { depth: 0.04, bevelEnabled: false });
+    const visorMat = new THREE.MeshLambertMaterial({ color: shirtColor });
+    this.visorMat = visorMat;
+    const capVisor = new THREE.Mesh(visorGeo, visorMat);
+    capVisor.rotation.x = -Math.PI / 2;
+    capVisor.position.set(0, 0.18, -0.3);
+    this.headPivot.add(capVisor);
 
     this.limbs = {};
     const armGeo = new THREE.CapsuleGeometry(0.11, 0.55, 4, 8);
@@ -68,6 +141,7 @@ export class Courier {
     this.physicsBody.angularDamping = 0.9;
     world.addBody(this.physicsBody);
 
+    // Animation state
     this.walkPhase = 0;
     this.wobbleTimer = Math.random() * 2;
     this.drunkDir = new THREE.Vector2();
@@ -76,11 +150,42 @@ export class Courier {
     this.energyTime = 0;
     this.knockbackTimer = 0;
     this.knockbackVel = { x: 0, z: 0 };
+
+    // Blink state
+    this.blinkTimer = 3 + Math.random() * 1.5;
+    this.isBlinking = false;
+    this.blinkElapsed = 0;
+    const BLINK_DURATION = 0.12;
+    this.BLINK_DURATION = BLINK_DURATION;
+
+    // Landing squash & stretch state
+    this.squashTimer = 0;
+    this.wasGrounded = true;
+
+    // Head bob phase (synced to walk)
+    this.headBobPhase = 0;
+
+    // Tilt / lean interpolation targets
+    this.targetLeanX = 0;
+    this.targetLeanZ = 0;
+    this.currentLeanX = 0;
+    this.currentLeanZ = 0;
+
+    // Previous velocity for acceleration detection
+    this.prevSpeed = 0;
+    this.accelSmooth = 0;
   }
 
   get position() { return this.physicsBody.position; }
 
-  setGrounded(v) { this.grounded = v; }
+  setGrounded(v) {
+    if (v && !this.grounded && !this.wasGrounded) {
+      // Just landed — trigger squash
+      this.squashTimer = 0.25;
+    }
+    this.wasGrounded = v;
+    this.grounded = v;
+  }
 
   activateEnergy(seconds) {
     this.energyTime = Math.max(this.energyTime, seconds);
@@ -95,6 +200,13 @@ export class Courier {
     this.tumbleTime = 0;
     this.energyTime = 0;
     this.grounded = false;
+    this.squashTimer = 0;
+    this.wasGrounded = true;
+    this.accelSmooth = 0;
+    this.currentLeanX = 0;
+    this.currentLeanZ = 0;
+    this.blinkTimer = 3 + Math.random() * 1.5;
+    this.isBlinking = false;
   }
 
   jump() {
@@ -128,6 +240,24 @@ export class Courier {
     const body = this.physicsBody;
     if (this.tumbleTime > 0) this.tumbleTime -= dt;
     if (this.energyTime > 0) this.energyTime -= dt;
+
+    // --- Blink timer ---
+    if (!this.isBlinking) {
+      this.blinkTimer -= dt;
+      if (this.blinkTimer <= 0) {
+        this.isBlinking = true;
+        this.blinkElapsed = 0;
+        this.blinkTimer = 3 + Math.random() * 1.5;
+      }
+    } else {
+      this.blinkElapsed += dt;
+      if (this.blinkElapsed >= this.BLINK_DURATION) {
+        this.isBlinking = false;
+      }
+    }
+
+    // --- Landing squash timer ---
+    if (this.squashTimer > 0) this.squashTimer -= dt;
 
     if (this.knockbackTimer > 0) {
       this.knockbackTimer -= dt;
@@ -169,6 +299,15 @@ export class Courier {
       }
     }
 
+    // --- Acceleration detection for forward lean ---
+    const vx = body.velocity.x;
+    const vz = body.velocity.z;
+    const currentSpeed = Math.hypot(vx, vz);
+    const accel = (currentSpeed - this.prevSpeed) / Math.max(dt, 0.001);
+    this.prevSpeed = currentSpeed;
+    // Smooth acceleration value for lean target
+    this.accelSmooth += (accel - this.accelSmooth) * Math.min(1, dt * 4);
+
     const uprightTorque = this.tumbleTime > 0 ? 0 : 40;
     const q = body.quaternion;
     const up = new CANNON.Vec3(0, 1, 0);
@@ -199,9 +338,65 @@ export class Courier {
     this.limbs.leftLeg.rotation.x = -Math.sin(this.walkPhase) * 0.7;
     this.limbs.rightLeg.rotation.x = Math.sin(this.walkPhase) * 0.7;
 
+    // --- Head bob in sync with steps ---
+    const speed2D = Math.hypot(this.physicsBody.velocity.x, this.physicsBody.velocity.z);
+    this.headBobPhase += (speed2D > 1 ? 8 : 3) * (1 / 60);
+    const headBobY = Math.sin(this.headBobPhase) * (speed2D > 1 ? 0.04 : 0.015);
+    this.headPivot.position.y = 1.95 + headBobY;
+
+    // --- Blink animation: scale eyelids Y to cover eyes ---
+    if (this.isBlinking) {
+      const t = this.blinkElapsed / this.BLINK_DURATION;
+      // Quick close then open — cubic ease
+      const blinkScale = t < 0.5 ? 1 + t * 2 : 3 - (t - 0.5) * 4;
+      this.leftEyelid.scale.y = Math.max(0.1, blinkScale);
+      this.rightEyelid.scale.y = Math.max(0.1, blinkScale);
+      // Move eyelids down to cover eyes during blink
+      const lidDrop = t < 0.5 ? t * 2 : (1 - (t - 0.5) * 2);
+      this.leftEyelid.position.y = 0.13 - lidDrop * 0.06;
+      this.rightEyelid.position.y = 0.13 - lidDrop * 0.06;
+    } else {
+      this.leftEyelid.scale.y = 0.1;
+      this.rightEyelid.scale.y = 0.1;
+      this.leftEyelid.position.y = 0.13;
+      this.rightEyelid.position.y = 0.13;
+    }
+
+    // --- Squash & stretch on landing ---
+    let squashY = 1;
+    let squashXZ = 1;
+    if (this.squashTimer > 0) {
+      const st = this.squashTimer / 0.25;
+      // Elastic ease-out: compress then overshoot slightly
+      squashY = 1 - 0.3 * Math.sin(st * Math.PI);
+      squashXZ = 1 + 0.15 * Math.sin(st * Math.PI);
+    }
+
     const lean = Math.sin(time * 2.1) * (this.energyTime > 0 ? 0.16 : 0.08) + Math.sin(time * 5.3) * 0.04;
+
     if (this.tumbleTime <= 0) {
-      this.bodyMesh.rotation.z = lean;
+      // Forward lean based on acceleration (clamped to avoid extreme values)
+      const forwardLean = THREE.MathUtils.clamp(this.accelSmooth * 0.012, -0.15, 0.2);
+
+      // Lateral tilt from turning — use difference between facing and velocity direction
+      const velYaw = Math.atan2(-this.physicsBody.velocity.x, -this.physicsBody.velocity.z);
+      let turnDelta = velYaw - this.bodyMesh.rotation.y;
+      while (turnDelta > Math.PI) turnDelta -= 2 * Math.PI;
+      while (turnDelta < -Math.PI) turnDelta += 2 * Math.PI;
+      const turnTilt = THREE.MathUtils.clamp(turnDelta * 0.15, -0.18, 0.18);
+
+      // Smooth interpolation for lean angles
+      this.targetLeanX = forwardLean + lean;
+      this.targetLeanZ = turnTilt;
+      this.currentLeanX += (this.targetLeanX - this.currentLeanX) * Math.min(1, 6 / 60);
+      this.currentLeanZ += (this.targetLeanZ - this.currentLeanZ) * Math.min(1, 6 / 60);
+
+      // Apply squash & stretch to body scale and lean rotations
+      this.bodyMesh.scale.set(squashXZ, squashY, squashXZ);
+      this.bodyMesh.rotation.x = this.currentLeanX;
+      this.bodyMesh.rotation.z = this.currentLeanZ;
+    } else {
+      this.bodyMesh.scale.set(1, 1, 1);
     }
   }
 
@@ -220,5 +415,14 @@ export class Courier {
     const pantsColor = scheme === 'orange' ? 0x37474f : 0x455a64;
     this.shirtMat.color.setHex(shirtColor);
     this.pantsMat.color.setHex(pantsColor);
+    if (this.visorMat) {
+      this.visorMat.color.setHex(scheme === 'orange' ? 0xe65100 : 0x1565c0);
+    }
+  }
+
+  getShirtParts() {
+    return [
+      { material: this.shirtMat },
+    ];
   }
 }

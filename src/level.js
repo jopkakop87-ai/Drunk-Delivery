@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { createRng } from './obstacles.js';
+import { createAsphaltMaterial, createSurfaceMaterial } from './materials.js';
 
 export const ROAD_LENGTH = 120;
 export const SEGMENT_LENGTH = 50;
@@ -69,9 +70,11 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
   const rng = createRng(`${level.clouds ? 'clouds' : 'plain'}-${zCenter}`);
   const roadWidth = level.roadWidth;
   const roadY = level.bridge ? 0.01 : 0;
+  const isWet = level.rain || false;
+  const asphaltMat = createAsphaltMaterial(roadColorFor(level), isWet);
   const road = new THREE.Mesh(
     new THREE.PlaneGeometry(roadWidth, length),
-    new THREE.MeshLambertMaterial({ color: roadColorFor(level) })
+    asphaltMat
   );
   road.rotation.x = -Math.PI / 2;
   road.position.set(0, roadY, zCenter);
