@@ -1,9 +1,10 @@
 export class MainMenu {
-  constructor({ audio, onStartSingleplayer, onStartEndless, onMultiplayer, onSettings, multiplayer }) {
+  constructor({ audio, onStartSingleplayer, onStartEndless, onMultiplayer, onShop, onSettings, multiplayer }) {
     this.audio = audio;
     this.onStartSingleplayer = onStartSingleplayer;
     this.onStartEndless = onStartEndless;
     this.onMultiplayer = onMultiplayer;
+    this.onShop = onShop || null;
     this.onSettings = onSettings;
     this.multiplayer = multiplayer || null;
     this.isOpen = false;
@@ -27,6 +28,7 @@ export class MainMenu {
         <button id="btn-singleplayer">Singleplayer</button>
         <button id="btn-endless-mode">Endless Mode</button>
         <button id="btn-multiplayer">Multiplayer</button>
+        <button id="btn-shop">Shop</button>
         <button id="btn-menu-settings">Settings</button>
       </div>`;
 
@@ -108,6 +110,16 @@ export class MainMenu {
       this.close();
       if (this.onMultiplayer) this.onMultiplayer();
     });
+
+    const shopBtn = card.querySelector('#btn-shop');
+    if (shopBtn && this.onShop) {
+      shopBtn.addEventListener('click', () => {
+        this.close();
+        this.onShop();
+      });
+    } else if (shopBtn) {
+      shopBtn.style.display = 'none';
+    }
 
     card.querySelector('#btn-menu-settings').addEventListener('click', () => {
       if (this.onSettings) this.onSettings();

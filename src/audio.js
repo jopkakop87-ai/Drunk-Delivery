@@ -302,6 +302,11 @@ export class GameAudio {
     notes.forEach((f, i) => this.tone(f, 0.12, { type: 'square', delay: i * 0.06, volume: 0.12 }));
   }
 
+  coinSound() {
+    this.tone(1568, 0.09, { type: 'sine', volume: 0.14 });
+    this.tone(2093, 0.12, { type: 'triangle', delay: 0.07, volume: 0.16 });
+  }
+
   pigeonFlap() {
     this.noise(0.08, { filterType: 'bandpass', freq: 500, volume: 0.1 });
   }

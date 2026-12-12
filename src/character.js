@@ -30,7 +30,7 @@ export class Courier {
     const bpMat = new THREE.MeshLambertMaterial({ color: 0x2e7d32 });
     this.backpackMat = bpMat;
     const bpBox = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.4), bpMat);
-    bpBox.position.set(0, 1.05, 0.48);
+    bpBox.position.set(0, 1.05, 0.36);
     bpBox.castShadow = true;
     backpackGroup.add(bpBox);
 
@@ -45,7 +45,7 @@ export class Courier {
 
     // Reflective strip on backpack
     const reflStrip = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.04, 0.42), new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    reflStrip.position.set(0, 1.28, 0.69);
+    reflStrip.position.set(0, 1.28, 0.57);
     backpackGroup.add(reflStrip);
 
     this.bodyMesh.add(backpackGroup);
@@ -174,6 +174,74 @@ export class Courier {
     // Previous velocity for acceleration detection
     this.prevSpeed = 0;
     this.accelSmooth = 0;
+
+    this.hatGroup = null;
+    this.currentHatId = 'none';
+    this.propellerAngle = 0;
+  }
+
+  setHat(hatId) {
+    if (this.hatGroup) {
+      this.headPivot.remove(this.hatGroup);
+      this.hatGroup.traverse((obj) => { obj.geometry?.dispose(); obj.material?.dispose(); });
+      this.hatGroup = null;
+    }
+    this.currentHatId = hatId || 'none';
+    if (this.currentHatId === 'none') return;
+
+    const g = new THREE.Group();
+    if (this.currentHatId === 'chef') {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.16, 14), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      band.position.y = 0.4;
+      g.add(band);
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 8), new THREE.MeshLambertMaterial({ color: 0xfafafa }));
+      puff.scale.set(1.15, 0.9, 1.15);
+      puff.position.y = 0.56;
+      g.add(puff);
+    } else if (this.currentHatId === 'cowboy') {
+      const brown = new THREE.MeshLambertMaterial({ color: 0x7b4a21 });
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 0.26, 12), brown);
+      top.position.y = 0.5;
+      g.add(top);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.05, 16), brown);
+      brim.scale.z = 1.25;
+      brim.position.y = 0.37;
+      g.add(brim);
+    } else if (this.currentHatId === 'propeller') {
+      const capMat = new THREE.MeshLambertMaterial({ color: 0xd32f2f });
+      const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.16, 12), capMat);
+      capTop.position.y = 0.38;
+      g.add(capTop);
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 6), new THREE.MeshLambertMaterial({ color: 0x9e9e9e }));
+      stick.position.y = 0.55;
+      g.add(stick);
+      const blades = new THREE.Group();
+      blades.name = 'propellerBlades';
+      const bladeMat = new THREE.MeshLambertMaterial({ color: 0xffc107 });
+      for (let i = 0; i < 3; i++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.08), bladeMat);
+        blade.rotation.y = (i * Math.PI * 2) / 3;
+        blades.add(blade);
+      }
+      blades.position.y = 0.68;
+      g.add(blades);
+    } else if (this.currentHatId === 'crown') {
+      const goldMat = new THREE.MeshLambertMaterial({ color: 0xffd700, emissive: 0x9a7b00, emissiveIntensity: 0.4 });
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.16, 12, 1, true), goldMat);
+      ring.position.y = 0.42;
+      g.add(ring);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI * 2) / 6;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 6), goldMat);
+        spike.position.set(Math.cos(a) * 0.27, 0.56, Math.sin(a) * 0.27);
+        g.add(spike);
+      }
+    } else {
+      return;
+    }
+
+    this.headPivot.add(g);
+    this.hatGroup = g;
   }
 
   get position() { return this.physicsBody.position; }
@@ -258,6 +326,14 @@ export class Courier {
 
     // --- Landing squash timer ---
     if (this.squashTimer > 0) this.squashTimer -= dt;
+
+    if (this.hatGroup && this.currentHatId === 'propeller') {
+      const blades = this.hatGroup.getObjectByName('propellerBlades');
+      if (blades) {
+        this.propellerAngle += dt * 12;
+        blades.rotation.y = this.propellerAngle;
+      }
+    }
 
     if (this.knockbackTimer > 0) {
       this.knockbackTimer -= dt;

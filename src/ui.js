@@ -1,5 +1,6 @@
 import { i18n, saveSettings, loadAllSettings, loadSettingsFromDesktop } from './i18n.js';
 import { SKINS, TRAILS, loadSelectedSkinId, saveSelectedSkinId, loadSelectedTrailId, saveSelectedTrailId } from './skins.js';
+import { SettingsUI } from './settings_ui.js';
 
 const SKINS_CSS = `
 .skins-card { max-height: 85vh; overflow-y: auto; min-width: 420px; }
@@ -57,7 +58,7 @@ const MP_CSS = `
 .mp-lobby-btn.secondary:hover { background: #d0d0d0; }`;
 
 export class UI {
-  constructor({ onRestart, onNextLevel, onEndless, onSkinSelect, onNicknameChange, audio, cam, onHotPotatoStart, onMainMenu, multiplayer }) {
+  constructor({ onRestart, onNextLevel, onEndless, onSkinSelect, onNicknameChange, audio, cam, onHotPotatoStart, onMainMenu, multiplayer, onRopeToggle }) {
     this._onSkinSelect = onSkinSelect;
     this._onNicknameChange = onNicknameChange;
     this._onMainMenu = onMainMenu;
@@ -66,6 +67,16 @@ export class UI {
     this.timerEl = document.getElementById('timer');
     this.levelEl = document.getElementById('level-indicator');
     this.buffEl = document.getElementById('buff-indicator');
+
+    const hud0 = document.getElementById('hud');
+    this.coinsEl = document.createElement('div');
+    this.coinsEl.id = 'coins-counter';
+    if (hud0) {
+      this.pizzaEl.after(this.coinsEl);
+    } else {
+      this.timerEl.before(this.coinsEl);
+    }
+
     this.winOverlay = document.getElementById('overlay-win');
     this.loseOverlay = document.getElementById('overlay-lose');
     this.winStats = document.getElementById('win-stats');
@@ -158,6 +169,25 @@ export class UI {
       if (onHotPotatoStart) onHotPotatoStart();
     });
 
+    this.ropeBtn = document.createElement('button');
+    this.ropeBtn.id = 'btn-rope';
+    this.ropeBtn.textContent = '🪢 Rope';
+    this.ropeBtn.className = 'hidden';
+    this.ropeBtn.title = i18n.translate('Верёвка: подтягивает друга, если он отстаёт');
+    if (hud) hud.appendChild(this.ropeBtn);
+
+    const ropeStyle = document.createElement('style');
+    ropeStyle.id = 'rope-btn-style';
+    ropeStyle.textContent = `
+      #btn-rope { pointer-events: auto; z-index: 1000; cursor: pointer; }
+      #btn-rope.active { background: #4caf50; color: white; font-weight: bold; }`;
+    document.head.appendChild(ropeStyle);
+
+    this.ropeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (onRopeToggle) onRopeToggle();
+    });
+
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape') { this.closeSettings(); this.closeSkins(); this.closeMultiplayerLobby(); return; }
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
@@ -178,6 +208,37 @@ export class UI {
     } else {
       window.addEventListener('pywebviewready', () => this.applyDesktopSettings(audio));
     }
+  }
+
+  openSettings(audio, cam) {
+    const oldModal = document.getElementById('settings-modal');
+    if (oldModal) oldModal.style.display = 'none';
+
+    if (!this._settingsUI) {
+      this._settingsUI = new SettingsUI({ ui: this, audio, cam });
+    }
+    
+    this._audioForMusic = audio;
+    if (audio && typeof audio.pauseMusic === 'function') audio.pauseMusic();
+
+    this._settingsUI.open();
+  }
+
+  closeSettings() {
+    const oldModal = document.getElementById('settings-modal');
+    if (oldModal) oldModal.style.display = 'none';
+
+    if (this._settingsUI) {
+      this._settingsUI.close();
+    }
+
+    const audio = this._audioForMusic;
+    if (audio && typeof audio.resumeMusic === 'function') audio.resumeMusic();
+  }
+
+  updateSettingsTexts() {
+    if (!this._settingsUI || !document.getElementById('settings-modal')) return;
+    this._settingsUI.refreshTexts();
   }
 
   getNickname() {
@@ -232,118 +293,39 @@ export class UI {
   }
 
   openSettings(audio, cam) {
-    if (this._settingsEl) { this.closeSettings(); return; }
-    const el = document.createElement('div');
-    el.id = 'settings-modal';
-    el.className = 'overlay';
-    el.style.zIndex = '1200';
-    el.innerHTML = `
-      <div class="settings-card">
-        <h2 data-i18n="Настройки"></h2>
-        <div class="settings-row">
-          <span data-i18n="Язык"></span>
-          <div class="lang-buttons">
-            <button id="btn-lang-ru" class="lang-btn">Русский</button>
-            <button id="btn-lang-en" class="lang-btn">English</button>
-          </div>
-        </div>
-        <div class="settings-row">
-          <span data-i18n="Громкость звука"></span>
-          <input type="range" id="slider-volume" min="0" max="100" step="1" />
-          <span id="volume-value" data-i18n-skip></span>
-        </div>
-        <div class="settings-row">
-          <span data-i18n="Чувствительность мыши"></span>
-          <input type="range" id="slider-sens" min="0.2" max="2.0" step="0.05" />
-          <span id="sens-value" data-i18n-skip></span>
-        </div>
-        <div class="settings-row">
-          <span data-i18n="Фоновая музыка"></span>
-          <input type="checkbox" id="chk-music" />
-        </div>
-        <button id="btn-settings-main-menu" data-i18n="В главное меню"></button>
-        <button id="btn-settings-close" data-i18n="Закрыть"></button>
-      </div>`;
-    document.body.appendChild(el);
-    this._settingsEl = el;
-    if (audio) {
-      this._audioForMusic = audio;
-      if (typeof audio.pauseMusic === 'function') audio.pauseMusic();
-    }
-    const volumeSlider = el.querySelector('#slider-volume');
-    const sensSlider = el.querySelector('#slider-sens');
-    const valueSpan = el.querySelector('#volume-value');
-    const sensValueSpan = el.querySelector('#sens-value');
-    volumeSlider.addEventListener('input', () => {
-      valueSpan.textContent = `${Number(volumeSlider.value).toFixed(0)}%`;
-      saveSettings({ volume: Number(volumeSlider.value) / 100 });
-      if (audio) audio.setVolume(Number(volumeSlider.value) / 100);
-    });
-    sensSlider.addEventListener('input', () => {
-      sensValueSpan.textContent = Number(sensSlider.value).toFixed(2);
-      saveSettings({ sensitivity: Number(sensSlider.value) });
-      if (cam) cam.setSensitivity(parseFloat(sensSlider.value));
-    });
-    const saved = loadAllSettings();
-    if (audio) volumeSlider.value = String(Math.round((saved.volume ?? audio.volume ?? 0.5) * 100));
-    else volumeSlider.value = '50';
-    if (cam) sensSlider.value = String(saved.sensitivity ?? cam.sensitivity ?? 1);
+    const oldModal = document.getElementById('settings-modal');
+    if (oldModal) oldModal.style.display = 'none';
 
-    const musicChk = el.querySelector('#chk-music');
-    musicChk.checked = saved.backgroundMusic !== false;
-    musicChk.addEventListener('change', () => {
-      saveSettings({ backgroundMusic: musicChk.checked });
-      if (audio) audio.setMusicEnabled(musicChk.checked);
-    });
-
-    el.querySelector('#btn-lang-ru').addEventListener('click', () => i18n.setLang('ru'));
-    el.querySelector('#btn-lang-en').addEventListener('click', () => i18n.setLang('en'));
-    const mainMenuBtn = el.querySelector('#btn-settings-main-menu');
-    if (mainMenuBtn && this._onMainMenu) {
-      mainMenuBtn.addEventListener('click', () => {
-        this.closeSettings();
-        if (this.multiplayer && typeof this.multiplayer.disconnect === 'function') {
-          this.multiplayer.disconnect();
-        }
-        if (this.hotPotatoBtn) this.showHotPotatoButton(false);
-        this._onMainMenu();
-      });
-    } else {
-      mainMenuBtn.classList.add('hidden');
+    if (!this._settingsUI) {
+      this._settingsUI = new SettingsUI({ ui: this, audio, cam });
     }
-    const menuOverlayActive = document.getElementById('main-menu-overlay') !== null;
-    if (menuOverlayActive) {
-      mainMenuBtn.style.display = 'none';
-    } else {
-      mainMenuBtn.style.display = 'block';
-    }
-    el.querySelector('#btn-settings-close').addEventListener('click', () => this.closeSettings());
-    el.addEventListener('click', (e) => { if (e.target === el) this.closeSettings(); });
+    
+    this._audioForMusic = audio;
+    if (audio && typeof audio.pauseMusic === 'function') audio.pauseMusic();
 
-    this.updateSettingsTexts();
+    this._settingsUI.open();
   }
 
   closeSettings() {
-    if (!this._settingsEl) return;
-    this._settingsEl.remove();
-    this._settingsEl = null;
+    const oldModal = document.getElementById('settings-modal');
+    if (oldModal) oldModal.style.display = 'none';
+
+    if (this._settingsUI) {
+      this._settingsUI.close();
+    }
+
     const audio = this._audioForMusic;
     if (audio && typeof audio.resumeMusic === 'function') audio.resumeMusic();
   }
 
   updateSettingsTexts() {
-    const el = this._settingsEl;
-    if (!el) return;
-    for (const span of el.querySelectorAll('[data-i18n]')) {
-      span.textContent = i18n.translate(span.getAttribute('data-i18n'));
-    }
-    const vol = document.getElementById('volume-value');
-    const sens = document.getElementById('sens-value');
-    if (vol) vol.textContent = `${Number(el.querySelector('#slider-volume').value).toFixed(0)}%`;
-    if (sens) sens.textContent = Number(el.querySelector('#slider-sens').value).toFixed(2);
+    if (!this._settingsUI || !document.getElementById('settings-modal')) return;
+    this._settingsUI.refreshTexts();
   }
 
   setPizzas(n) { this.pizzaEl.textContent = `🍕 x ${n}`; }
+
+  setCoins(amount) { this.coinsEl.textContent = `🪙 ${amount}`; }
 
   openSkins(onSkinSelect) {
     if (this._skinsEl) { this.closeSkins(); return; }
@@ -738,6 +720,12 @@ export class UI {
   setLevel(num, name) { this.levelEl.textContent = `Уровень ${num}: ${name}`; }
 
   showHotPotatoButton(show) { this.hotPotatoBtn.classList.toggle('hidden', !show); }
+
+  showRopeButton(show, active) { 
+    if (!this.ropeBtn) return;
+    this.ropeBtn.classList.toggle('hidden', !show);
+    this.ropeBtn.classList.toggle('active', !!active);
+  }
 
   updateHotPotatoTimer(remaining) {
     if (remaining <= 0 || remaining == null) {

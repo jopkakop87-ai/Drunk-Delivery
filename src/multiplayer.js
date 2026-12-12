@@ -44,6 +44,33 @@ class RemoteCourier {
     this.model = new CourierModel(scene, colorScheme);
     this.group = this.model.group;
 
+    const eyesMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const pupilsMat = new THREE.MeshLambertMaterial({ color: 0x1a1a2e });
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), eyesMat);
+      eye.position.set(side * 0.13, 2.02, -0.29);
+      this.model.bodyMesh.add(eye);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), pupilsMat);
+      pupil.position.set(side * 0.13, 2.02, -0.35);
+      this.model.bodyMesh.add(pupil);
+    }
+
+    const brim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.05, 0.28),
+      this.model.shirtParts[1]?.material || new THREE.MeshLambertMaterial({ color: 0x37474f })
+    );
+    brim.position.set(0, 2.16, -0.36);
+    this.model.bodyMesh.add(brim);
+
+    const backpackMat = new THREE.MeshLambertMaterial({ color: 0x5d4037 });
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.28), backpackMat);
+    backpack.position.set(0, 1.15, 0.42);
+    backpack.castShadow = true;
+    this.model.bodyMesh.add(backpack);
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 0.3), new THREE.MeshLambertMaterial({ color: 0x4e342e }));
+    flap.position.set(0, 1.38, 0.44);
+    this.model.bodyMesh.add(flap);
+
     this.targetPosition = new THREE.Vector3();
     this.prevFramePos = new THREE.Vector3();
     this.targetYaw = 0;
@@ -176,7 +203,7 @@ class RemoteCourier {
 }
 
 export class Multiplayer {
-  constructor({ onPeerConnected, onStatus, onError, onPeerLevelChange, onShove, onHotPotatoStart, onHotPotatoTransfer, serverUrl, onCreatedOrJoined, onPeerLeft } = {}) {
+  constructor({ onPeerConnected, onStatus, onError, onPeerLevelChange, onShove, onHotPotatoStart, onHotPotatoTransfer, serverUrl, onCreatedOrJoined, onPeerLeft, onEmote, onTether } = {}) {
     this.onPeerConnected = onPeerConnected || (() => {});
     this.onStatus = onStatus || (() => {});
     this.onError = onError || (() => {});
@@ -186,11 +213,13 @@ export class Multiplayer {
     this.onHotPotatoTransfer = onHotPotatoTransfer || (() => {});
     this.onCreatedOrJoined = onCreatedOrJoined || (() => {});
     this.onPeerLeft = onPeerLeft || (() => {});
+    this.onEmote = onEmote || (() => {});
+    this.onTether = onTether || (() => {});
     this.serverUrl = buildWsUrl();
     this.ws = null;
     this.peerId = 'peer';
     this.remotes = new Map();
-    this.localState = { x: 0, y: 1.2, z: 0, rotY: 0, pizzas: 4, level: 1, finished: false, finishTime: 0, nickname: '', hasBomb: false };
+    this.localState = { x: 0, y: 1.2, z: 0, rotY: 0, pizzas: 4, level: 1, finished: false, finishTime: 0, nickname: '', hasBomb: false, hatId: 'default' };
     this.sendTimer = null;
     this.role = null;
     this.roomCode = null;
@@ -200,6 +229,7 @@ export class Multiplayer {
     this.lastRemoteLevel = 0;
     this.hotPotatoActive = false;
     this.hasBomb = false;
+    this.tetherActive = false;
     this._lobbyWs = null;
     this.onRoomsListed = null;
     this.isConnected = false;
@@ -507,7 +537,15 @@ export class Multiplayer {
           remote.peerId = this.peerId;
           this.remotes.set(this.peerId, remote);
         }
-        if (remote) remote.setTarget(data);
+        if (remote) {
+          remote.setTarget(data);
+          const hat = typeof data.hat === 'string' ? data.hat : (typeof data.hatId === 'string' ? data.hatId : null);
+          if (hat && remote.model.applySkin) {
+            remote.model.applySkin(hat, { persist: false });
+          } else if (hat && remote.model.setHat) {
+            remote.model.setHat(hat);
+          }
+        }
         const peerLevel = typeof data.level === 'number' ? Math.round(data.level) : null;
         if (peerLevel && peerLevel !== this.lastRemoteLevel) {
           this.lastRemoteLevel = peerLevel;
@@ -564,6 +602,19 @@ export class Multiplayer {
         break;
       }
 
+      case 'emote': {
+        const text = typeof msg.text === 'string' ? msg.text.slice(0, 64) : '';
+        if (text) this.onEmote(text);
+        break;
+      }
+
+      case 'tether': {
+        const active = !!msg.active;
+        this.tetherActive = active;
+        this.onTether(active);
+        break;
+      }
+
       case 'error':
         console.warn('[multiplayer]', msg.message);
         this.onError(msg.message || 'Ошибка сервера');
@@ -581,6 +632,11 @@ export class Multiplayer {
   setNickname(nick) {
     const value = typeof nick === 'string' ? nick.trim().slice(0, 14) : '';
     this.localState.nickname = value;
+  }
+
+  setHat(hatId) {
+    const value = typeof hatId === 'string' && hatId.trim() ? hatId.trim() : 'default';
+    this.localState.hatId = value;
   }
 
   setServerUrl(url) {
@@ -628,6 +684,23 @@ export class Multiplayer {
     this.localState.hasBomb = this.hasBomb;
     try {
       this.ws.send(JSON.stringify({ type: 'hotpotato_transfer', to: toRemote ? 'peer' : 'me' }));
+    } catch (e) {}
+  }
+
+  sendEmote(text) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const value = typeof text === 'string' ? text.slice(0, 64) : '';
+    if (!value) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'emote', text: value }));
+    } catch (e) {}
+  }
+
+  sendTether(active) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.tetherActive = !!active;
+    try {
+      this.ws.send(JSON.stringify({ type: 'tether', active: !!active }));
     } catch (e) {}
   }
 
@@ -686,6 +759,7 @@ export class Multiplayer {
     this.isConnected = false;
     this.hotPotatoActive = false;
     this.hasBomb = false;
+    this.tetherActive = false;
     this.localState.hasBomb = false;
     const lastRemoteLevel = this.lastRemoteLevel;
     this.lastRemoteLevel = 0;

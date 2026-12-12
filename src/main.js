@@ -4,10 +4,11 @@ import * as CANNON from 'cannon-es';
 import { createWorld } from './physics.js';
 import { buildLevel, EndlessRoad, LEVELS, ROAD_LENGTH, ConfettiBurst } from './level.js';
 import { Courier } from './character.js';
-import { PizzaStack, WatermelonStack } from './pizza.js';
+import { PizzaStack, WatermelonStack, AquariumStack, FireworkStack } from './pizza.js';
 import { Obstacles } from './obstacles.js';
 import { CityDecor } from './city.js';
 import { EnergyPickups } from './energy.js';
+import { CoinPickups, getCoins, addCoins } from './coins.js';
 import { Pigeons } from './pigeons.js';
 import { WeatherSystem } from './weather.js';
 import { Input } from './input.js';
@@ -16,9 +17,13 @@ import { UI } from './ui.js';
 import { GameAudio } from './audio.js';
 import { Multiplayer } from './multiplayer.js';
 import { HotPotatoMode } from './hotpotato.js';
+import { CoopExtras } from './coop_extras.js';
 import { i18n } from './i18n.js';
 import { MainMenu } from './menu.js';
+import { openLevelSelect, saveLevelStars } from './level_select.js';
 import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById, loadSelectedTrailId, getTrailById } from './skins.js';
+import { getShopBonuses, syncShopFromDesktop, openShopModal } from './shop.js';
+import { CyberBoss } from './cyber_boss.js';
 
 if (i18n.lang === 'en') {
   document.documentElement.lang = 'en';
@@ -123,7 +128,8 @@ function updateTrailParticles() {
 const { world, groundMat } = createWorld();
 const input = new Input();
 const audio = new GameAudio();
-let courier, pizzaStack, obstacles, levelBuild, decor, energy, pigeons, cam;
+let courier, pizzaStack, obstacles, levelBuild, decor, energy, coinsPickups, pigeons, cam;
+let cyberBoss = null;
 let weather = null;
 let gameOver = false;
 let startTime = performance.now();
@@ -157,6 +163,35 @@ let hotPotatoBombHolder = null; // 'local' or 'remote'
 let hotPotatoTimer = 15.0;
 let bombMesh = null;
 let hotPotato = null;
+
+// Coop extras state
+let coopExtras = null;
+const EMOTES = ['Помоги! 🆘', 'Гонка! 🏁', 'Осторожно! ⚠️', 'Ха-ха! 😂'];
+
+function toggleRope() {
+  if (!coopExtras) return;
+  coopExtras.tetherActive = !coopExtras.tetherActive;
+  multiplayer.sendTether(coopExtras.tetherActive);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (!multiplayer.peerPresent || gameOver) return;
+  
+  const keyNum = parseInt(e.key, 10);
+  if (keyNum >= 1 && keyNum <= 4) {
+    e.preventDefault();
+    const emoteText = EMOTES[keyNum - 1];
+    if (!emoteText) return;
+    
+    audio.tone(660 + (keyNum * 50), 0.2, { type: 'sine', slideTo: 880, volume: 0.12 });
+    
+    if (coopExtras && courier) {
+      coopExtras.showEmote(courier.bodyMesh, emoteText);
+    }
+    
+    multiplayer.sendEmote(emoteText);
+  }
+});
 
 function startHotPotato(holder) {
   if (!holder || !courier) return;
@@ -242,6 +277,15 @@ async function loadProgressFromDesktop() {
       multiplayer.setNickname(ui.getNickname());
     }
 
+    const coins = parseInt(data.coins, 10);
+    if (Number.isFinite(coins) && coins >= 0) {
+      localStorage.setItem('drunkdelivery-coins', String(coins));
+      all.coins = coins;
+      ui.setCoins(getCoins());
+    }
+
+    syncShopFromDesktop(data);
+
     localStorage.setItem('drunkdelivery-settings', JSON.stringify(all));
   } catch (e) {}
 }
@@ -269,11 +313,14 @@ const ui = new UI({
     if (holder) startHotPotato(holder);
   },
   onMainMenu: () => openMainMenu(),
+  onRopeToggle: toggleRope,
 });
 
 const multiplayer = new Multiplayer({
   onPeerConnected: () => {
     ui.showHotPotatoButton(true);
+    if (!coopExtras) coopExtras = new CoopExtras(scene);
+    ui.showRopeButton(true, coopExtras.tetherActive);
   },
   onStatus: (text) => {
     if (!text) return;
@@ -281,6 +328,8 @@ const multiplayer = new Multiplayer({
   },
   onPeerLeft: () => {
     ui.showHotPotatoButton(false);
+    ui.showRopeButton(false, false);
+    if (coopExtras) coopExtras.tetherActive = false;
   },
   onCreatedOrJoined: () => {
     showGameUi();
@@ -306,6 +355,24 @@ const multiplayer = new Multiplayer({
     if (hotPotato && hotPotato.active) {
       hotPotato.transfer(newHolder);
     }
+  },
+  onEmote: (text) => {
+    audio.tone(880, 0.15, { type: 'sine', volume: 0.1 });
+    ui.flashBuff(i18n.translate(text));
+    
+    let remoteMesh = null;
+    for (const remote of multiplayer.remotes.values()) {
+      if (remote.group && remote.model) {
+        remoteMesh = remote.model.bodyMesh;
+        break;
+      }
+    }
+    if (coopExtras && remoteMesh) {
+      coopExtras.showEmote(remoteMesh, text);
+    }
+  },
+  onTether: (active) => {
+    if (coopExtras) coopExtras.tetherActive = active;
   },
 });
 
@@ -340,7 +407,7 @@ function applyIncomingShove(dirX, dirZ) {
 
 const mainMenu = new MainMenu({
   audio,
-  onStartSingleplayer: () => { multiplayer.disconnect?.(); showGameUi(); startLevel(0); },
+  onStartSingleplayer: () => { openLevelSelect({ levels: LEVELS, onSelectLevel: (idx) => { showGameUi(); startLevel(idx); }, onBack: () => mainMenu.open() }); },
   onStartEndless: () => { multiplayer.disconnect?.(); showGameUi(); startEndless(); },
   onMultiplayer: () => {
     ui.openMultiplayerLobby({
@@ -361,6 +428,14 @@ const mainMenu = new MainMenu({
   },
   onSettings: () => {
     ui.openSettings(audio, cam);
+  },
+  onShop: () => {
+    openShopModal({
+      onUpdate: () => {
+        if (courier) courier.setHat(getShopBonuses().equippedHat);
+      },
+      onBack: () => mainMenu.open(),
+    });
   },
 });
 
@@ -423,7 +498,7 @@ function startEndless() {
   finishStart(theme, true);
 }
 
-const CARGO_TYPES = ['pizza', 'watermelon'];
+const CARGO_TYPES = ['pizza', 'watermelon', 'aquarium', 'firework'];
 
 function pickCargoType(level, endless) {
   if (level.cargoType) return level.cargoType;
@@ -434,12 +509,26 @@ function pickCargoType(level, endless) {
 function finishStart(level, endless) {
   courier = new Courier(scene, world);
   applySkinToModel(courier, loadSelectedSkinId());
+  courier.setHat(getShopBonuses().equippedHat);
   const spawnX = multiplayer.role === 'guest' ? 1.5 : -1.5;
   courier.physicsBody.position.x = spawnX;
   multiplayer.setLocalCourier(courier);
 
   const cargoType = pickCargoType(level, endless);
-  const CargoClass = cargoType === 'watermelon' ? WatermelonStack : PizzaStack;
+  let CargoClass;
+  switch (cargoType) {
+    case 'watermelon':
+      CargoClass = WatermelonStack;
+      break;
+    case 'aquarium':
+      CargoClass = AquariumStack;
+      break;
+    case 'firework':
+      CargoClass = FireworkStack;
+      break;
+    default:
+      CargoClass = PizzaStack;
+  }
   pizzaStack = new CargoClass(scene, world, courier, (remaining) => {
     audio.pizzaThud();
     ui.setPizzas(remaining);
@@ -453,12 +542,18 @@ function finishStart(level, endless) {
   obstacles = new Obstacles(scene, world, undefined, { ...level, endless, specials }, worldSeed + `-obs`);
   decor = new CityDecor(scene, { ...level, roadLength: ROAD_LENGTH, fenceX: level.roadWidth / 2 + 4.5 });
   energy = new EnergyPickups(scene, ROAD_LENGTH, level.barrelSpeed, worldSeed + `-energy`);
+  coinsPickups = new CoinPickups(scene, ROAD_LENGTH, worldSeed + `-coins`);
   pigeons = new Pigeons(scene, ROAD_LENGTH, level);
 
   if (!weather) {
     weather = new WeatherSystem(scene, courier.group);
   } else {
     weather.reset();
+  }
+
+  cyberBoss = null;
+  if (level.cyber && !endless) {
+    cyberBoss = new CyberBoss(scene, ROAD_LENGTH);
   }
 
   gameOver = false;
@@ -479,6 +574,7 @@ function finishStart(level, endless) {
   pendingLose = false;
   if (confetti) { confetti.dispose(); confetti = null; }
   ui.setPizzas(pizzaStack.remaining);
+  ui.setCoins(getCoins());
 }
 
 function removeSkateMesh() {
@@ -527,7 +623,9 @@ function clearLevel() {
   if (obstacles) { obstacles.dispose(); obstacles = null; }
   if (decor) { decor.dispose(); decor = null; }
   if (energy) { energy.dispose(); energy = null; }
+  if (coinsPickups) { coinsPickups.dispose(); coinsPickups = null; }
   if (pigeons) { pigeons.dispose(); pigeons = null; }
+  if (cyberBoss) { cyberBoss.dispose(); cyberBoss = null; }
   removeSkateMesh();
   if (levelBuild) { levelBuild.dispose(); levelBuild = null; }
   if (endlessRoad) { endlessRoad.dispose(); endlessRoad = null; }
@@ -549,6 +647,9 @@ function endGame(won) {
   }
   if (won) {
     markLevelCleared(currentLevelIndex);
+    const stars = pizzaStack.remaining === pizzaStack.total ? 3 : (pizzaStack.remaining >= Math.ceil(pizzaStack.total / 2) ? 2 : 1); saveLevelStars(currentLevelIndex, stars);
+    addCoins(10 * pizzaStack.remaining);
+    ui.setCoins(getCoins());
     audio.winMelody();
     let peer = null;
     if (multiplayer.connected) peer = multiplayer.getPeerSummary();
@@ -606,6 +707,8 @@ function animate() {
     renderer.render(scene, camera);
     return;
   }
+
+  const bonuses = getShopBonuses();
 
   if (!gameOver) {
     courier.setGrounded(checkGrounded());
@@ -758,11 +861,11 @@ function animate() {
 
     const picked = energy.check(courier.physicsBody.position);
     if (picked === 'skateboard') {
-      skateTime = 6;
+      skateTime = 6 * bonuses.buffDurationBonus;
       audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
       ui.flashBuff('🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд');
     } else if (picked === 'magnet') {
-      magnetTime = 8;
+      magnetTime = 8 * bonuses.buffDurationBonus;
       audio.tone(330, 0.25, { type: 'triangle', slideTo: 660, volume: 0.18 });
       ui.flashBuff('🧲 МАГНИТ БАЛАНСА! Груз стабилен, 8 секунд');
     } else if (picked === 'energy') {
@@ -774,11 +877,11 @@ function animate() {
 
     const powerUpType = obstacles.checkPickup(courier.physicsBody.position);
     if (powerUpType === 'skateboard') {
-      skateTime = 6;
+      skateTime = 6 * bonuses.buffDurationBonus;
       audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
       ui.flashBuff('🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд');
     } else if (powerUpType === 'magnet') {
-      magnetTime = 8;
+      magnetTime = 8 * bonuses.buffDurationBonus;
       audio.tone(330, 0.25, { type: 'triangle', slideTo: 660, volume: 0.18 });
       ui.flashBuff('🧲 МАГНИТ БАЛАНСА! Груз стабилен, 8 секунд');
     }
@@ -794,11 +897,12 @@ function animate() {
 
     if (magnetTime > 0) {
       magnetTime -= dt;
+      const stab = bonuses.stabilityBonus || 1;
       const cp = courier.physicsBody.position;
       for (const box of pizzaStack.boxes) {
         if (!box.alive || !box.body || !box.body.mass) continue;
-        box.body.velocity.x *= 0.82;
-        box.body.velocity.z *= 0.82;
+        box.body.velocity.x *= Math.max(0, 1 - (1 - 0.82) * stab);
+        box.body.velocity.z *= Math.max(0, 1 - (1 - 0.82) * stab);
         box.body.angularVelocity.scale(0.8, box.body.angularVelocity);
         const dx = cp.x - box.body.position.x;
         const dz = cp.z - box.body.position.z;
@@ -847,7 +951,26 @@ function animate() {
       weather.reset();
     }
     decor.update(dt, courier.physicsBody.position);
+
+    if (cyberBoss) {
+      cyberBoss.update(dt, courier.position.z);
+      if (cyberBoss.checkTrapCollision(courier.physicsBody.position)) {
+        courier.applyKnockback(0, 6.5, 2, 0.4);
+        audio.tone(880, 0.3, { type: 'sawtooth', slideTo: 1760, volume: 0.2 });
+      }
+      if (!gameOver && cyberBoss.finished) {
+        ui.flashBuff(i18n.translate('Босс-курьер обогнал тебя!'));
+        endGame(false);
+      }
+    }
+
     energy.update(dt);
+    coinsPickups.update(dt);
+    if (coinsPickups.checkPickup(courier.physicsBody.position)) {
+      addCoins(1);
+      ui.setCoins(getCoins());
+      audio.coinSound();
+    }
     pigeons.update(dt, courier.physicsBody.position);
 
     const level = LEVELS[currentLevelIndex];
@@ -921,6 +1044,47 @@ function animate() {
       }
     }
 
+    if (coopExtras && multiplayer.peerPresent && !gameOver) {
+      const localPos = new THREE.Vector3(courier.physicsBody.position.x, courier.physicsBody.position.y, courier.physicsBody.position.z);
+      let remotePos = null;
+      for (const remote of multiplayer.remotes.values()) {
+        if (remote.group && remote.group.visible) {
+          remotePos = remote.group.position.clone();
+          break;
+        }
+      }
+      
+      coopExtras.update(dt, localPos, remotePos);
+      
+      if (coopExtras.tetherActive && remotePos) {
+        const pullForce = coopExtras.getPullForce(localPos, remotePos);
+        if (pullForce) {
+          courier.physicsBody.velocity.x += pullForce.x * dt;
+          courier.physicsBody.velocity.y += pullForce.y * dt;
+          courier.physicsBody.velocity.z += pullForce.z * dt;
+        }
+
+        const toPeer = new THREE.Vector3().subVectors(remotePos, localPos);
+        const dist = Math.hypot(toPeer.x, toPeer.z);
+        if (dist > 5.0) {
+          const pull = Math.min(18, (dist - 5.0) * 5.0);
+          courier.physicsBody.velocity.x += (toPeer.x / dist) * pull;
+          courier.physicsBody.velocity.z += (toPeer.z / dist) * pull;
+
+          if (dist > 8.0) {
+            const awayX = -toPeer.x / dist;
+            const awayZ = -toPeer.z / dist;
+            const v = courier.physicsBody.velocity;
+            const outwardComponent = v.x * awayX + v.z * awayZ;
+            if (outwardComponent > 0) {
+              v.x -= awayX * outwardComponent;
+              v.z -= awayZ * outwardComponent;
+            }
+          }
+        }
+      }
+    }
+
     if (hotPotato && hotPotato.active && hotPotato.bombHolder === 'local' && !gameOver) {
       const v = courier.physicsBody.velocity;
       const hv = Math.hypot(v.x, v.z);
@@ -991,8 +1155,8 @@ function ensureGameUiHidden() {
 
 function boot() {
   ensureGameUiHidden();
+  mainMenu.open();
   initMenuScene().then(() => {
-    mainMenu.open();
     animate();
     if (i18n.lang === 'en') i18n.applyAll(document.body);
   });

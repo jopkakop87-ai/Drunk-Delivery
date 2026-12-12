@@ -10,10 +10,11 @@ export const LEVELS = [
   { name: 'Дневная улица', roadWidth: 14, bridge: false, night: false, barrelSpeed: 1, pigeonSpeed: 1 },
   { name: 'Узкий мост', roadWidth: 7, bridge: true, night: false, barrelSpeed: 1.25, pigeonSpeed: 1.1 },
   { name: 'Ночной город', roadWidth: 14, bridge: false, night: true, barrelSpeed: 1.6, pigeonSpeed: 1.8 },
-  { name: 'Ледяной каток', roadWidth: 14, bridge: false, night: false, ice: true, barrelSpeed: 1.35, pigeonSpeed: 1.2 },
+  { name: 'Ледяной каток', roadWidth: 14, bridge: false, night: false, ice: true, barrelSpeed: 1.35, pigeonSpeed: 1.2, cargoType: 'aquarium' },
   { name: 'Оживлённое шоссе', roadWidth: 20, bridge: false, highway: true, night: false, barrelSpeed: 1.4, pigeonSpeed: 1.3 },
   { name: 'Крыша небоскрёба', roadWidth: 8, bridge: false, roof: true, wind: true, night: false, barrelSpeed: 2, pigeonSpeed: 2.6 },
   { name: 'Дикий Запад', roadWidth: 14, bridge: false, night: false, desert: true, barrelSpeed: 1.5, pigeonSpeed: 1.2, cargoType: 'watermelon' },
+  { name: 'Кибер-город', roadWidth: 14, bridge: false, night: true, barrelSpeed: 1.3, pigeonSpeed: 1.8, cargoType: 'firework', cyber: true },
 ];
 
 export const ENDLESS_THEMES = [0, 3, 4, 5, 6, 1, 2];
