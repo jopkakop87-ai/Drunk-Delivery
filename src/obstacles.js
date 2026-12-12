@@ -38,6 +38,9 @@ export class Obstacles {
     this.barrels = [];
     this.bananas = [];
     this.cars = [];
+    this.trampolines = [];
+    this.manholes = [];
+    this.dogs = [];
 
     const roadWidth = config.roadWidth;
     if (config.ice) {
@@ -51,6 +54,7 @@ export class Obstacles {
     this.buildBananas(roadWidth);
     if (!config.bridge && !config.highway) this.buildBenches(world, roadWidth);
     this.buildBarrels(world, roadWidth);
+    if (config.specials) this.buildSpecials(roadWidth);
     if (config.highway) this.buildCars(world, roadWidth);
 
     this._windTime = 0;
@@ -232,6 +236,200 @@ export class Obstacles {
     b.body.quaternion.setFromEuler(0, 0, Math.PI / 2);
   }
 
+  buildSpecials(roadWidth) {
+    this.buildTrampolines(roadWidth);
+    this.buildManholes(roadWidth);
+    this.buildDogs(roadWidth);
+  }
+
+  buildTrampolines(roadWidth) {
+    const baseGeo = new THREE.CylinderGeometry(1.3, 1.4, 0.25, 20);
+    const topGeo = new THREE.CircleGeometry(1.15, 20);
+    const rimGeo = new THREE.TorusGeometry(1.3, 0.12, 8, 24);
+
+    for (let z = -26; z > -118; z -= 22 + this.rng() * 18) {
+      const x = (this.rng() - 0.5) * roadWidth * 0.55;
+
+      const group = new THREE.Group();
+      const base = new THREE.Mesh(baseGeo, new THREE.MeshLambertMaterial({ color: 0x1e88e5 }));
+      base.position.y = 0.12;
+      base.castShadow = true;
+      group.add(base);
+      const top = new THREE.Mesh(topGeo, new THREE.MeshLambertMaterial({ color: 0xfdd835 }));
+      top.rotation.x = -Math.PI / 2;
+      top.position.y = 0.26;
+      group.add(top);
+      const rim = new THREE.Mesh(rimGeo, new THREE.MeshLambertMaterial({ color: 0xfdd835 }));
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.24;
+      group.add(rim);
+      group.position.set(x, 0, z);
+      this.root.add(group);
+
+      this.trampolines.push({ x, z });
+    }
+    this._trampolineGeos = [baseGeo, topGeo, rimGeo];
+  }
+
+  checkTrampoline(pos) {
+    for (const t of this.trampolines) {
+      const dx = pos.x - t.x;
+      const dz = pos.z - t.z;
+      if (dx * dx + dz * dz < 1.4 * 1.4 && pos.y < 0.9) return true;
+    }
+    return false;
+  }
+
+  buildManholes(roadWidth) {
+    const holeGeo = new THREE.CircleGeometry(0.85, 20);
+    const lidGeo = new THREE.CylinderGeometry(0.95, 0.95, 0.1, 20);
+    const rimGeo = new THREE.TorusGeometry(0.9, 0.09, 8, 24);
+    const holeMat = new THREE.MeshLambertMaterial({ color: 0x14100c });
+    const lidMat = new THREE.MeshLambertMaterial({ color: 0x5d534a });
+
+    for (let z = -36; z > -118; z -= 27 + this.rng() * 20) {
+      const x = (this.rng() - 0.5) * roadWidth * 0.65;
+
+      const hole = new THREE.Mesh(holeGeo, holeMat);
+      hole.rotation.x = -Math.PI / 2;
+      hole.position.set(x, 0.02, z);
+      this.root.add(hole);
+
+      const rim = new THREE.Mesh(rimGeo, lidMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(x, 0.06, z);
+      this.root.add(rim);
+
+      const side = x > 0 ? -1 : 1;
+      const lid = new THREE.Mesh(lidGeo, lidMat);
+      lid.rotation.z = side * Math.PI / 2.4;
+      lid.position.set(x + side * 1.5, 0.62, z + 0.3);
+      lid.castShadow = true;
+      this.root.add(lid);
+
+      this.manholes.push({ x, z });
+    }
+    this._manholeGeos = [holeGeo, lidGeo, rimGeo];
+  }
+
+  checkManhole(pos) {
+    for (const m of this.manholes) {
+      const dx = pos.x - m.x;
+      const dz = pos.z - m.z;
+      if (dx * dx + dz * dz < 0.85 * 0.85 && pos.y < 1.0) return true;
+    }
+    return false;
+  }
+
+  buildDogs(roadWidth) {
+    const furMat = new THREE.MeshLambertMaterial({ color: 0x6d4c2f });
+    const darkFurMat = new THREE.MeshLambertMaterial({ color: 0x4e3620 });
+    const bodyGeo = new THREE.BoxGeometry(0.5, 0.42, 0.9);
+    const headGeo = new THREE.BoxGeometry(0.38, 0.36, 0.4);
+    const snoutGeo = new THREE.BoxGeometry(0.2, 0.16, 0.25);
+    const earGeo = new THREE.BoxGeometry(0.1, 0.22, 0.06);
+    const legGeo = new THREE.BoxGeometry(0.11, 0.4, 0.11);
+    const tailGeo = new THREE.BoxGeometry(0.09, 0.34, 0.09);
+
+    for (let z = -32; z > -118; z -= 30 + this.rng() * 22) {
+      const group = new THREE.Group();
+
+      const body = new THREE.Mesh(bodyGeo, furMat);
+      body.position.y = 0.55;
+      body.castShadow = true;
+      group.add(body);
+      const head = new THREE.Mesh(headGeo, furMat);
+      head.position.set(0, 0.78, 0.6);
+      group.add(head);
+      const snout = new THREE.Mesh(snoutGeo, darkFurMat);
+      snout.position.set(0, 0.7, 0.85);
+      group.add(snout);
+      for (const s of [-1, 1]) {
+        const ear = new THREE.Mesh(earGeo, darkFurMat);
+        ear.position.set(s * 0.14, 1.02, 0.55);
+        group.add(ear);
+      }
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const leg = new THREE.Mesh(legGeo, darkFurMat);
+          leg.position.set(sx * 0.18, 0.2, sz * 0.3);
+          group.add(leg);
+        }
+      }
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.75, -0.45);
+      const tail = new THREE.Mesh(tailGeo, furMat);
+      tail.position.y = 0.16;
+      tail.rotation.x = -0.6;
+      tailPivot.add(tail);
+      group.add(tailPivot);
+
+      this.root.add(group);
+
+      this.dogs.push({
+        group, tailPivot,
+        z,
+        x: (this.rng() - 0.5) * roadWidth * 0.6,
+        mode: this.rng() < 0.5 ? 'patrol' : 'charge',
+        dir: this.rng() < 0.5 ? 1 : -1,
+        speed: 2 + this.rng() * 1.5,
+        chargeSpeed: 6 + this.rng() * 3,
+        phase: this.rng() * Math.PI * 2,
+        barkCooldown: this.rng() * 2,
+        halfWidth: roadWidth / 2 - 1,
+      });
+    }
+    this._dogGeos = [bodyGeo, headGeo, snoutGeo, earGeo, legGeo, tailGeo];
+  }
+
+  updateDogs(dt, playerPos) {
+    for (const dog of this.dogs) {
+      const dzToPlayer = playerPos.z - dog.z;
+      const charging = dog.mode === 'charge' && Math.abs(dzToPlayer) < 24;
+
+      if (charging) {
+        const dirZ = dzToPlayer >= 0 ? 1 : -1;
+        dog.z += dirZ * dog.chargeSpeed * dt;
+        if (dog.z > playerPos.z + 3) dog.mode = 'patrol';
+      } else {
+        dog.x += dog.dir * dog.speed * dt;
+        if (Math.abs(dog.x) > dog.halfWidth) {
+          dog.x = Math.sign(dog.x) * dog.halfWidth;
+          dog.dir *= -1;
+        }
+      }
+
+      const targetYaw = charging ? Math.atan2(0, 1) : (dog.dir > 0 ? Math.PI / 2 + Math.PI : -Math.PI / 2 - Math.PI);
+      if (!charging) {
+        dog.group.rotation.y += (targetYaw - dog.group.rotation.y) * Math.min(1, dt * 6);
+      } else {
+        const faceYaw = dzToPlayer >= 0 ? Math.PI : 0;
+        dog.group.rotation.y += (faceYaw - dog.group.rotation.y) * Math.min(1, dt * 8);
+      }
+
+      dog.phase += dt * (charging ? 22 : 14);
+      dog.tailPivot.rotation.z = Math.sin(dog.phase) * 0.7;
+      dog.group.position.set(dog.x, charging ? Math.abs(Math.sin(dog.phase)) * 0.15 : 0, dog.z);
+
+      dog.barkCooldown -= dt;
+    }
+  }
+
+  checkDogHit(pos) {
+    for (const dog of this.dogs) {
+      const dx = pos.x - dog.x;
+      const dz = pos.z - dog.z;
+      if (dx * dx + dz * dz < 1.0 && pos.y < 1.2) return dog;
+    }
+    return null;
+  }
+
+  barkDog(dog) {
+    if (dog.barkCooldown > 0) return false;
+    dog.barkCooldown = 2.5;
+    return true;
+  }
+
   update(dt) {
     const limit = this.config.bridge ? 10 : 14;
     for (const b of this.barrels) {
@@ -240,7 +438,14 @@ export class Obstacles {
       b.mesh.quaternion.copy(b.body.quaternion);
     }
     if (this.cars.length) this.updateCars(dt);
+    if (this.dogs.length && this._playerPos) {
+      this.updateDogs(dt, this._playerPos);
+    }
     if (this.config.wind) this.updateWind(dt);
+  }
+
+  setPlayerPos(pos) {
+    this._playerPos = pos;
   }
 
   segmentIndexAt(z, segLen = 50) {
@@ -284,6 +489,32 @@ export class Obstacles {
         p.z = baseZ - this.rng() * segLen;
       }
     }
+
+    if (this.trampolines.length) {
+      for (const t of this.trampolines) {
+        t.x = (this.rng() - 0.5) * roadWidth * 0.55;
+        t.z = baseZ - this.rng() * segLen;
+      }
+    }
+
+    if (this.manholes.length) {
+      for (const m of this.manholes) {
+        m.x = (this.rng() - 0.5) * roadWidth * 0.65;
+        m.z = baseZ - this.rng() * segLen;
+      }
+    }
+
+    if (this.dogs.length) {
+      for (const dog of this.dogs) {
+        dog.x = (this.rng() - 0.5) * roadWidth * 0.6;
+        dog.z = baseZ - this.rng() * segLen;
+        dog.mode = this.rng() < 0.5 ? 'patrol' : 'charge';
+        dog.dir = this.rng() < 0.5 ? 1 : -1;
+        dog.speed = 2 + this.rng() * 1.5;
+        dog.chargeSpeed = 6 + this.rng() * 3;
+        dog.halfWidth = roadWidth / 2 - 1;
+      }
+    }
   }
 
   checkBanana(pos) {
@@ -310,8 +541,14 @@ export class Obstacles {
     this._peelGeo?.dispose();
     if (this._barrelGeo) this._barrelGeo.dispose();
     for (const g of this._carGeos ?? []) g.dispose();
+    for (const g of this._trampolineGeos ?? []) g.dispose();
+    for (const g of this._manholeGeos ?? []) g.dispose();
+    for (const g of this._dogGeos ?? []) g.dispose();
     this.barrels.length = 0;
     this.bananas.length = 0;
     this.cars.length = 0;
+    this.trampolines.length = 0;
+    this.manholes.length = 0;
+    this.dogs.length = 0;
   }
 }

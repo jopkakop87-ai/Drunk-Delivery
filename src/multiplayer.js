@@ -25,6 +25,68 @@ class RemoteCourier {
     this.hasTarget = false;
     this.visibleFinished = false;
     this.pizzaCount = -1;
+    this.nickname = '';
+    this.finishTime = 0;
+    this.finishSeenAt = null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    this.nameCanvas = canvas;
+    this.nameTexture = new THREE.CanvasTexture(canvas);
+    this.nameTexture.colorSpace = THREE.SRGBColorSpace;
+    this.nameSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: this.nameTexture, transparent: true, depthTest: false })
+    );
+    this.nameSprite.scale.set(2.6, 0.65, 1);
+    this.nameSprite.position.y = 4.1;
+    this.nameSprite.renderOrder = 10;
+    this.group.add(this.nameSprite);
+
+    this._drawNameplate();
+  }
+
+  _drawNameplate() {
+    const ctx = this.nameCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.font = 'bold 46px system-ui, "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const text = `${this.nickname} • 🍕 ${Math.max(0, this.pizzaCount)}`;
+    let w = 512 - 24;
+    try {
+      const m = ctx.measureText(text);
+      if (m.width > 0) w = Math.min(508, m.width + 64);
+    } catch (e) {}
+    const x0 = (512 - w) / 2;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    if (ctx.roundRect) {
+      ctx.beginPath();
+      ctx.roundRect(x0, 24, w, 80, 26);
+      ctx.fill();
+    } else {
+      ctx.fillRect(x0, 24, w, 80);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, 256, 66);
+    this.nameTexture.needsUpdate = true;
+  }
+
+  setNameplate(nickname, pizzas) {
+    const nick = typeof nickname === 'string' ? nickname.slice(0, 14) : '';
+    if (nick && nick !== this.nickname) {
+      this.nickname = nick;
+      this._drawNameplate();
+    } else if (!this.nickname && !nick) {
+      this.nickname = '???';
+      this._drawNameplate();
+    }
+    const p = typeof pizzas === 'number' ? Math.round(pizzas) : -1;
+    if (p >= 0 && p !== this.pizzaCount) {
+      this.pizzaCount = p;
+      this._drawNameplate();
+    }
   }
 
   setPizzaCount(count) {
@@ -43,10 +105,18 @@ class RemoteCourier {
       this.hasTarget = true;
     }
     this.visibleFinished = !!state.finished;
+    if (this.visibleFinished && this.finishSeenAt == null) {
+      this.finishSeenAt = performance.now();
+    }
     const pizzas = typeof state.pizzas === 'number' ? Math.round(state.pizzas) : -1;
     if (pizzas !== this.pizzaCount) {
       this.pizzaCount = pizzas;
       this.setPizzaCount(pizzas);
+      this._drawNameplate();
+    }
+    if (typeof state.nickname === 'string') this.setNameplate(state.nickname, null);
+    if (typeof state.finishTime === 'number' && isFinite(state.finishTime)) {
+      this.finishTime = Math.max(0, state.finishTime);
     }
   }
 
@@ -68,6 +138,15 @@ class RemoteCourier {
 
   dispose(scene) {
     this.model.dispose(scene);
+    if (this.nameSprite) {
+      this.group.remove(this.nameSprite);
+      if (this.nameSprite.material) this.nameSprite.material.dispose();
+      this.nameSprite = null;
+    }
+    if (this.nameTexture) {
+      this.nameTexture.dispose();
+      this.nameTexture = null;
+    }
   }
 }
 
@@ -82,7 +161,7 @@ export class Multiplayer {
     this.ws = null;
     this.peerId = 'peer';
     this.remotes = new Map();
-    this.localState = { x: 0, y: 1.2, z: 0, rotY: 0, pizzas: 4, level: 1, finished: false };
+    this.localState = { x: 0, y: 1.2, z: 0, rotY: 0, pizzas: 4, level: 1, finished: false, finishTime: 0, nickname: '' };
     this.sendTimer = null;
     this.role = 'offline';
     this.roomCode = null;
@@ -254,6 +333,22 @@ export class Multiplayer {
 
   setLocalState(state) {
     Object.assign(this.localState, state);
+  }
+
+  setNickname(nick) {
+    const value = typeof nick === 'string' ? nick.trim().slice(0, 14) : '';
+    this.localState.nickname = value;
+  }
+
+  getPeerSummary() {
+    const remote = this.remotes.get(this.peerId);
+    if (!remote) return null;
+    return {
+      nickname: remote.nickname || '???',
+      pizzas: Math.max(0, remote.pizzaCount),
+      finished: !!remote.visibleFinished,
+      finishTime: remote.finishTime || 0,
+    };
   }
 
   sendShove(dirX, dirZ) {

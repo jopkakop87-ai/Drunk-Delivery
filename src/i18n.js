@@ -46,6 +46,8 @@ const EXACT = {
   'Создать комнату для друга': 'Create a room for a friend',
   'Войти': 'Join',
   'КОД': 'CODE',
+  'Ваш ник': 'Your nick',
+  'Никнейм': 'Nickname',
 
   'Друг подключён!': 'Friend connected!',
   'Ожидание друга...': 'Waiting for friend...',
@@ -56,6 +58,9 @@ const EXACT = {
   'ДОСТАВКА СОСТОЯЛАСЬ! 🎉': 'DELIVERY COMPLETE! 🎉',
   'Пицца уничтожена... 😭': 'Pizza destroyed... 😭',
   'Все коробки разлетелись. Клиент голоден!': 'All the boxes are gone. The client is hungry!',
+  'Итоги гонки': 'Race Results',
+  'Ты': 'You',
+  'Не финишировал': 'Did not finish',
   'Следующий уровень →': 'Next level →',
   'Заново (R)': 'Restart (R)',
 
@@ -69,11 +74,23 @@ const EXACT = {
   'Громкость звука': 'Sound volume',
   'Чувствительность мыши': 'Mouse sensitivity',
   'Закрыть': 'Close',
+
+  'Скины курьера': 'Courier Skins',
+  'Стандарт': 'Standard',
+  'Ниндзя': 'Ninja',
+  'Золотой VIP': 'Golden VIP',
+  'Киборг': 'Cyborg',
+  'Выбрать': 'Select',
+  'Рекорд 100 м в бесконечном режиме': 'Reach a record of 100 m in endless mode',
+  'Рекорд 250 м в бесконечном режиме': 'Reach a record of 250 m in endless mode',
+  'Пройди 3-й уровень или пробеги 400 м': 'Clear level 3 or run 400 m',
 };
 
 const PATTERNS = [
   [/^Уровень (\d+): (.+)$/u, (_, n, name) => `Level ${n}: ${EXACT[name] || name}`],
   [/^Время: ([\d.]+) с — уцелело пицц: (.+)\/4$/u, (_, t, p) => `Time: ${t} s — pizzas left: ${p}/4`],
+  [/^Время: ([\d.]+) с$/u, (_, t) => `Time: ${t} s`],
+  [/^🏆 Победитель: (.+)$/u, (_, n) => `🏆 Winner: ${n}`],
   [/^Пройдено дистанция: (\d+) м$/u, (_, d) => `Distance covered: ${d} m`],
   [/^(?:(\d+) м · )?Рекорд(?:: ?(\d+) м)?$/u, (m, cur, best) => {
     if (cur != null && best != null) return `${cur} m · Record: ${best} m`;
@@ -83,6 +100,7 @@ const PATTERNS = [
   [/^(\d+) м$/u, (_, d) => `${d} m`],
   [/^Рекорд: (\d+) м$/u, (_, b) => `Record: ${b} m`],
   [/^Код скопирован!$/u, () => 'Code copied!'],
+  [/^(📦|🥷|👑|🤖) (Стандарт|Ниндзя|Золотой VIP|Киборг)( ✓)?$/u, (m, em, name, check) => `${em} ${EXACT[name]}${check || ''}`],
   [/(Друг подключён!)/gu, (m, p) => EXACT[p]],
   [/(Ожидание друга\.\.\.)/gu, (m, p) => EXACT[p]],
 ];

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applySkinToModel, saveSelectedSkinId } from './skins.js';
 
 const COLORS = {
   blue: { shirt: 0x1e88e5, pants: 0x455a64 },
@@ -185,6 +186,11 @@ export class CourierModel {
     for (const mesh of this.pantsParts) {
       mesh.material.color.setHex(palette.pants);
     }
+  }
+
+  applySkin(skinId, { persist = true } = {}) {
+    if (persist) saveSelectedSkinId(skinId);
+    applySkinToModel(this, skinId);
   }
 
   traverse(cb) {

@@ -14,6 +14,7 @@ import { UI } from './ui.js';
 import { GameAudio } from './audio.js';
 import { Multiplayer } from './multiplayer.js';
 import { i18n } from './i18n.js';
+import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById } from './skins.js';
 
 if (i18n.lang === 'en') {
   document.documentElement.lang = 'en';
@@ -36,8 +37,13 @@ let gameOver = false;
 let startTime = performance.now();
 let currentLevelIndex = 0;
 let bananaCooldown = 0;
+let trampolineCooldown = 0;
+let manholeCooldown = 0;
+let dogCooldown = 0;
+let wasAirborne = false;
 let stepPhase = 0;
 let finishedFlag = false;
+let finishTimeSec = 0;
 let endlessMode = false;
 let endlessRoad = null;
 let slowMoTime = 0;
@@ -47,6 +53,7 @@ const ENDLESS_BEST_KEY = 'drunkdelivery-endless-best';
 const SHOVE_COOLDOWN = 1.5;
 let shoveCooldown = 0;
 let dashLeanTime = 0;
+let endlessBest = loadBest();
 
 function loadBest() {
   const v = parseFloat(localStorage.getItem(ENDLESS_BEST_KEY));
@@ -54,13 +61,78 @@ function loadBest() {
 }
 
 function saveBest(meters) {
-  if (meters > loadBest()) localStorage.setItem(ENDLESS_BEST_KEY, String(Math.floor(meters)));
+  const floored = Math.floor(meters);
+  if (floored > loadBest()) {
+    localStorage.setItem(ENDLESS_BEST_KEY, String(floored));
+    endlessBest = Math.max(endlessBest, floored);
+    saveProgressToDesktop({ endlessBest: floored });
+  }
+}
+
+function commitBestIfAhead(meters) {
+  const floored = Math.floor(meters);
+  if (floored <= endlessBest) return;
+  endlessBest = floored;
+  localStorage.setItem(ENDLESS_BEST_KEY, String(floored));
+  saveProgressToDesktop({ endlessBest: floored });
+}
+
+async function loadProgressFromDesktop() {
+  try {
+    const data = await window.pywebview?.api?.load_settings?.();
+    if (!data || typeof data !== 'object') return;
+
+    let all;
+    try { all = JSON.parse(localStorage.getItem('drunkdelivery-settings')) || {}; } catch (e) { all = {}; }
+    Object.assign(all, data);
+
+    const best = parseFloat(data.endlessBest);
+    if (Number.isFinite(best) && best > 0) {
+      endlessBest = Math.max(endlessBest, Math.floor(best));
+      localStorage.setItem(ENDLESS_BEST_KEY, String(endlessBest));
+      all.endlessBest = endlessBest;
+      ui.setDistance(0, endlessBest);
+    }
+
+    const maxLevel = parseInt(data.maxLevel, 10);
+    if (Number.isFinite(maxLevel) && maxLevel > 0) {
+      localStorage.setItem('drunkdelivery-levels-cleared', String(Math.max(getLevelsCleared(), maxLevel)));
+      all.maxLevel = maxLevel;
+    }
+
+    const skinId = data.selectedSkin;
+    if (skinId && getSkinById(skinId)) {
+      localStorage.setItem('drunkdelivery-skin', skinId);
+      all.selectedSkin = skinId;
+      if (courier) applySkinToModel(courier, skinId);
+    }
+
+    if (typeof data.nickname === 'string' && data.nickname.trim()) {
+      ui.setNickname(data.nickname);
+      localStorage.setItem('drunkdelivery-nickname', ui.getNickname());
+      multiplayer.setNickname(ui.getNickname());
+    }
+
+    localStorage.setItem('drunkdelivery-settings', JSON.stringify(all));
+  } catch (e) {}
+}
+
+if (window.pywebview?.api) {
+  loadProgressFromDesktop();
+} else {
+  window.addEventListener('pywebviewready', () => loadProgressFromDesktop());
 }
 
 const ui = new UI({
   onRestart: () => startLevel(currentLevelIndex),
   onNextLevel: () => startLevel((currentLevelIndex + 1) % LEVELS.length),
   onEndless: () => startEndless(),
+  onSkinSelect: (skinId) => {
+    if (courier) applySkinToModel(courier, skinId);
+  },
+  onNicknameChange: (nick) => {
+    multiplayer.setNickname(nick);
+  },
   audio,
   cam: null,
 });
@@ -115,6 +187,8 @@ const multiplayer = new Multiplayer({
     applyIncomingShove(dirX, dirZ);
   },
 });
+
+multiplayer.setNickname(ui.getNickname());
 
 function audioShove() {
   audio.noise(0.18, { filterType: 'highpass', freq: 700, slideTo: 2400, volume: 0.18 });
@@ -204,6 +278,7 @@ function startEndless() {
 
 function finishStart(level, endless) {
   courier = new Courier(scene, world);
+  applySkinToModel(courier, loadSelectedSkinId());
   const spawnX = multiplayer.role === 'guest' ? 1.5 : -1.5;
   courier.physicsBody.position.x = spawnX;
   multiplayer.setLocalCourier(courier);
@@ -216,15 +291,22 @@ function finishStart(level, endless) {
     }
   });
   const worldSeed = multiplayer.roomCode || (endless ? 'endless' : `solo-${currentLevelIndex}`);
-  obstacles = new Obstacles(scene, world, undefined, { ...level, endless }, worldSeed + `-obs`);
+  const specials = endless || currentLevelIndex >= 1;
+  obstacles = new Obstacles(scene, world, undefined, { ...level, endless, specials }, worldSeed + `-obs`);
   decor = new CityDecor(scene, { ...level, roadLength: ROAD_LENGTH, fenceX: level.roadWidth / 2 + 4.5 });
   energy = new EnergyPickups(scene, ROAD_LENGTH, level.barrelSpeed, worldSeed + `-energy`);
   pigeons = new Pigeons(scene, ROAD_LENGTH, level);
 
   gameOver = false;
+  audio.setGameOverScreen(false);
   startTime = performance.now();
   bananaCooldown = 0;
+  trampolineCooldown = 0;
+  manholeCooldown = 0;
+  dogCooldown = 0;
+  wasAirborne = false;
   finishedFlag = false;
+  finishTimeSec = 0;
   slowMoTime = 0;
   pendingLose = false;
   if (confetti) { confetti.dispose(); confetti = null; }
@@ -250,6 +332,7 @@ function clearLevel() {
 function endGame(won) {
   if (gameOver) return;
   gameOver = true;
+  audio.setGameOverScreen(true);
   const winTime = (performance.now() - startTime) / 1000;
   if (endlessMode && !won) {
     const meters = Math.max(0, -courier.position.z);
@@ -259,13 +342,17 @@ function endGame(won) {
     return;
   }
   if (won) {
+    markLevelCleared(currentLevelIndex);
     audio.winMelody();
-    ui.showWin(winTime, pizzaStack.remaining);
+    let peer = null;
+    if (multiplayer.connected) peer = multiplayer.getPeerSummary();
+    ui.showWin(winTime, pizzaStack.remaining, peer);
   } else {
     audio.loseSound();
     ui.showLose();
   }
   finishedFlag = won;
+  finishTimeSec = won ? winTime : 0;
 }
 
 function checkGrounded() {
@@ -346,9 +433,63 @@ function animate() {
       audio.bananaSlide();
     }
 
+    trampolineCooldown -= dt;
+    if (trampolineCooldown <= 0 && obstacles.checkTrampoline(courier.position)) {
+      courier.physicsBody.velocity.y = 14;
+      courier.setGrounded(false);
+      wasAirborne = true;
+      trampolineCooldown = 1.2;
+      audio.tone(320, 0.35, { type: 'sine', slideTo: 900, volume: 0.25 });
+      audio.tone(640, 0.25, { type: 'triangle', slideTo: 1400, volume: 0.15 });
+      ui.flashBuff('🤸 ПРЫЖОК!');
+    }
+
+    manholeCooldown -= dt;
+    if (manholeCooldown <= 0 && courier.grounded && obstacles.checkManhole(courier.position)) {
+      manholeCooldown = 2;
+      courier.physicsBody.velocity.y = -6;
+      courier.applyKnockback(0, 0, 0, 0.5);
+      cam.shake(1.0, 0.6);
+      audio.noise(0.3, { filterType: 'lowpass', freq: 400, slideTo: 90, volume: 0.3 });
+      for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
+        const box = pizzaStack.boxes[i];
+        if (!box.alive) continue;
+        pizzaStack.dropBox(box);
+        break;
+      }
+      ui.flashBuff('🕳️ Люк! Коробка потеряна');
+    }
+
+    dogCooldown -= dt;
+    const hitDog = obstacles.checkDogHit(courier.position);
+    if (hitDog && courier.grounded) {
+      const side = courier.physicsBody.position.x >= hitDog.x ? 1 : -1;
+      if (dogCooldown <= 0) {
+        dogCooldown = 1.2;
+        courier.applyKnockback(side * 9, 4, 3, 0.5);
+        cam.shake(0.8, 0.5);
+        audio.noise(0.15, { filterType: 'highpass', freq: 900, slideTo: 300, volume: 0.2 });
+        audio.tone(500, 0.14, { type: 'square', slideTo: 750, volume: 0.12 });
+      } else if (obstacles.barkDog(hitDog)) {
+        audio.noise(0.12, { filterType: 'highpass', freq: 800, slideTo: 350, volume: 0.16 });
+        audio.tone(440, 0.12, { type: 'square', slideTo: 660, volume: 0.1 });
+      }
+    }
+
+    if (wasAirborne && courier.grounded) {
+      wasAirborne = false;
+      cam.shake(0.25, 0.2);
+      audio.pizzaThud();
+      for (const box of pizzaStack.boxes) {
+        if (!box.alive || !box.body.mass) continue;
+        box.body.applyImpulse(new CANNON.Vec3(0, box.body.mass * 1.6, 0), box.body.position);
+      }
+    }
+
     if (energy.check(courier.physicsBody.position)) {
       courier.activateEnergy(5);
       audio.energyPickup();
+      audio.boostMusic(6);
       ui.flashBuff('⚡ ЭНЕРГЕТИКА! x2 шатание, 5 секунд');
     }
 
@@ -370,6 +511,7 @@ function animate() {
     }
 
     pizzaStack.update();
+    obstacles.setPlayerPos(courier.physicsBody.position);
     obstacles.update(dt);
     if (endlessMode) {
       endlessRoad.ensureAhead(courier.position.z);
@@ -382,12 +524,15 @@ function animate() {
     const level = LEVELS[currentLevelIndex];
     if (endlessMode) {
       const meters = Math.max(0, -courier.position.z);
-      ui.setDistance(meters, Math.max(loadBest(), 0));
+      commitBestIfAhead(meters);
+      ui.setDistance(meters, endlessBest);
     } else if (!level.bridge && courier.position.y < -6) {
       endGame(false);
     } else if (courier.position.z < -ROAD_LENGTH) {
       confetti = new ConfettiBurst(scene, new THREE.Vector3(courier.position.x, 2.5, -ROAD_LENGTH), 50 + Math.floor(Math.random() * 31));
       endGame(true);
+    } else if (!level.bridge && -courier.position.z > ROAD_LENGTH - 60) {
+      audio.boostMusic(0.5);
     }
   }
 
@@ -413,6 +558,7 @@ function animate() {
     pizzas: pizzaStack ? pizzaStack.remaining : 4,
     level: currentLevelIndex + 1,
     finished: gameOver && finishedFlag,
+    finishTime: finishTimeSec,
   });
   multiplayer.update(dt, scene);
 

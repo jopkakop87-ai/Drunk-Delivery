@@ -65,6 +65,21 @@ canvas { display: block; }
 
 #btn-settings:hover { background: #ffc93c; }
 
+#btn-skins {
+  background: rgba(255, 255, 255, 0.95);
+  border: none;
+  border-radius: 16px;
+  padding: 8px 14px;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  position: relative;
+  z-index: 1000;
+  pointer-events: auto;
+}
+
+#btn-skins:hover { background: #ffc93c; }
+
 .settings-card {
   background: rgba(255, 255, 255, 0.97);
   color: #333;

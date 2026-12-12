@@ -1,7 +1,33 @@
 import { i18n, saveSettings, loadAllSettings, loadSettingsFromDesktop } from './i18n.js';
+import { SKINS, loadSelectedSkinId, saveSelectedSkinId } from './skins.js';
+
+const SKINS_CSS = `
+.skins-card { max-height: 80vh; overflow-y: auto; min-width: 420px; }
+.skins-list { display: flex; flex-direction: column; gap: 10px; }
+.skin-row { display: flex; align-items: center; gap: 14px; background: #f5f5f5; border-radius: 12px; padding: 10px 14px; }
+.skin-row.skin-selected { outline: 3px solid #ffb703; background: #fff8e6; }
+.skin-row.skin-locked { opacity: 0.75; }
+.skin-swatch { width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0; box-shadow: inset 0 0 4px rgba(0,0,0,.25); }
+.skin-info { flex: 1; min-width: 0; }
+.skin-name { font-size: 17px; font-weight: bold; color: #333; }
+.skin-condition { font-size: 13px; color: #777; margin-top: 2px; }
+.skin-select-btn { border: none; border-radius: 8px; padding: 8px 16px; font-size: 15px; cursor: pointer; background: #ffb703; color: #333; font-weight: bold; }
+.skin-select-btn:hover { background: #ffc93c; }
+.skin-lock { font-size: 22px; flex-shrink: 0; }`;
+
+const MP_CSS = `
+#mp-nickname-input { width: 110px; padding: 5px 8px; border-radius: 8px; border: 2px solid #ffb703; font-size: 14px; text-align: center; background: #fff; color: #333; }
+#mp-nickname-input:focus { outline: none; border-color: #fb8500; }
+.mp-results-title { margin-bottom: 6px; font-weight: bold; }
+.mp-results { margin: 0 auto; border-collapse: collapse; font-size: 15px; }
+.mp-results td { padding: 4px 12px; text-align: left; white-space: nowrap; }
+.mp-row-winner td { background: rgba(255, 183, 3, 0.35); font-weight: bold; border-radius: 6px; }
+.mp-results-banner { margin-top: 8px; font-size: 17px; font-weight: bold; color: #b45f06; }`;
 
 export class UI {
-  constructor({ onRestart, onNextLevel, onEndless, audio, cam }) {
+  constructor({ onRestart, onNextLevel, onEndless, onSkinSelect, onNicknameChange, audio, cam }) {
+    this._onSkinSelect = onSkinSelect;
+    this._onNicknameChange = onNicknameChange;
     this.pizzaEl = document.getElementById('pizza-counter');
     this.timerEl = document.getElementById('timer');
     this.levelEl = document.getElementById('level-indicator');
@@ -29,6 +55,45 @@ export class UI {
     this.settingsBtn.title = i18n.translate('Настройки');
     if (hud) hud.appendChild(this.settingsBtn);
 
+    this.skinsBtn = document.createElement('button');
+    this.skinsBtn.id = 'btn-skins';
+    this.skinsBtn.textContent = '👕';
+    this.skinsBtn.title = i18n.translate('Скины курьера');
+    if (hud) hud.appendChild(this.skinsBtn);
+
+    if (!document.getElementById('mp-css')) {
+      const style = document.createElement('style');
+      style.id = 'mp-css';
+      style.textContent = MP_CSS;
+      document.head.appendChild(style);
+    }
+
+    this.nicknameInput = document.createElement('input');
+    this.nicknameInput.type = 'text';
+    this.nicknameInput.id = 'mp-nickname-input';
+    this.nicknameInput.maxLength = 14;
+    const savedNick = localStorage.getItem('drunkdelivery-nickname');
+    if (savedNick) {
+      this.nicknameInput.value = String(savedNick).slice(0, 14);
+    } else {
+      this.nicknameInput.value = `Курьер_${Math.floor(Math.random() * 90) + 10}`;
+    }
+    this.nicknameInput.placeholder = 'Никнейм';
+    this.nicknameInput.title = i18n.translate('Ваш ник');
+    const mpPanelEl = document.getElementById('mp-panel');
+    const createBtnEl = document.getElementById('btn-mp-create');
+    if (mpPanelEl && createBtnEl) {
+      mpPanelEl.insertBefore(this.nicknameInput, createBtnEl);
+    }
+
+    this.nicknameInput.addEventListener('keydown', (e) => e.stopPropagation());
+    this.nicknameInput.addEventListener('input', () => {
+      const value = this.getNickname();
+      localStorage.setItem('drunkdelivery-nickname', value);
+      saveSettings({ nickname: value });
+      if (this._onNicknameChange) this._onNicknameChange(value);
+    });
+
     this.loseStats = document.createElement('p');
     this.loseStats.id = 'endless-lose-stats';
     this.loseStats.className = 'hidden';
@@ -49,8 +114,14 @@ export class UI {
       this.openSettings(audio, this._cam);
     });
 
+    this.skinsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (document.exitPointerLock) document.exitPointerLock();
+      this.openSkins(onSkinSelect);
+    });
+
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape') { this.closeSettings(); return; }
+      if (e.code === 'Escape') { this.closeSettings(); this.closeSkins(); return; }
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (e.code === 'KeyR') onRestart();
     });
@@ -71,15 +142,48 @@ export class UI {
     }
   }
 
+  getNickname() {
+    if (!this.nicknameInput) return '???';
+    const value = this.nicknameInput.value.trim().slice(0, 14);
+    return value || '???';
+  }
+
+  setNickname(value) {
+    if (!this.nicknameInput || typeof value !== 'string') return;
+    const trimmed = value.trim().slice(0, 14);
+    if (trimmed && this.nicknameInput.value !== trimmed) {
+      this.nicknameInput.value = trimmed;
+    }
+  }
+
   async applyDesktopSettings(audio) {
     const data = await loadSettingsFromDesktop();
     const s = Object.assign(loadAllSettings(), data || {});
     localStorage.setItem('drunkdelivery-settings', JSON.stringify(s));
     if (audio && typeof s.volume === 'number') audio.setVolume(Math.min(1, Math.max(0, s.volume)));
+    if (audio && typeof s.backgroundMusic === 'boolean' && typeof audio.setMusicEnabled === 'function') {
+      audio.setMusicEnabled(s.backgroundMusic);
+    }
     if (this._cam && typeof s.sensitivity === 'number') this._cam.setSensitivity(Number(s.sensitivity));
     if (s.lang && s.lang !== i18n.lang) {
       saveSettings({ lang: s.lang });
       i18n.setLang(s.lang);
+    }
+    const best = parseFloat(s.endlessBest);
+    if (Number.isFinite(best) && best > 0) {
+      const prev = parseFloat(localStorage.getItem('drunkdelivery-endless-best')) || 0;
+      const merged = Math.max(prev, Math.floor(best));
+      localStorage.setItem('drunkdelivery-endless-best', String(merged));
+      this.setDistance(0, merged);
+    }
+    if (s.selectedSkin) {
+      localStorage.setItem('drunkdelivery-skin', s.selectedSkin);
+      if (this._onSkinSelect) this._onSkinSelect(s.selectedSkin);
+    }
+    if (typeof s.nickname === 'string' && s.nickname.trim()) {
+      this.setNickname(s.nickname);
+      localStorage.setItem('drunkdelivery-nickname', this.getNickname());
+      if (this._onNicknameChange) this._onNicknameChange(this.getNickname());
     }
   }
 
@@ -108,11 +212,18 @@ export class UI {
           <input type="range" id="slider-sens" min="0.2" max="2.0" step="0.05" />
           <span id="sens-value" data-i18n-skip></span>
         </div>
+        <div class="settings-row">
+          <span data-i18n="Фоновая музыка"></span>
+          <input type="checkbox" id="chk-music" />
+        </div>
         <button id="btn-settings-close" data-i18n="Закрыть"></button>
       </div>`;
     document.body.appendChild(el);
     this._settingsEl = el;
-
+    if (audio) {
+      this._audioForMusic = audio;
+      if (typeof audio.pauseMusic === 'function') audio.pauseMusic();
+    }
     const volumeSlider = el.querySelector('#slider-volume');
     const sensSlider = el.querySelector('#slider-sens');
     const valueSpan = el.querySelector('#volume-value');
@@ -132,6 +243,13 @@ export class UI {
     else volumeSlider.value = '50';
     if (cam) sensSlider.value = String(saved.sensitivity ?? cam.sensitivity ?? 1);
 
+    const musicChk = el.querySelector('#chk-music');
+    musicChk.checked = saved.backgroundMusic !== false;
+    musicChk.addEventListener('change', () => {
+      saveSettings({ backgroundMusic: musicChk.checked });
+      if (audio) audio.setMusicEnabled(musicChk.checked);
+    });
+
     el.querySelector('#btn-lang-ru').addEventListener('click', () => i18n.setLang('ru'));
     el.querySelector('#btn-lang-en').addEventListener('click', () => i18n.setLang('en'));
     el.querySelector('#btn-settings-close').addEventListener('click', () => this.closeSettings());
@@ -144,6 +262,8 @@ export class UI {
     if (!this._settingsEl) return;
     this._settingsEl.remove();
     this._settingsEl = null;
+    const audio = this._audioForMusic;
+    if (audio && typeof audio.resumeMusic === 'function') audio.resumeMusic();
   }
 
   updateSettingsTexts() {
@@ -159,6 +279,99 @@ export class UI {
   }
 
   setPizzas(n) { this.pizzaEl.textContent = `🍕 x ${n}`; }
+
+  openSkins(onSkinSelect) {
+    if (this._skinsEl) { this.closeSkins(); return; }
+    if (!document.getElementById('skins-css')) {
+      const style = document.createElement('style');
+      style.id = 'skins-css';
+      style.textContent = SKINS_CSS;
+      document.head.appendChild(style);
+    }
+    const selectedId = loadSelectedSkinId();
+    const el = document.createElement('div');
+    el.id = 'skins-modal';
+    el.className = 'overlay';
+    el.style.zIndex = '2000';
+    if (document.exitPointerLock) document.exitPointerLock();
+
+    const card = document.createElement('div');
+    card.className = 'settings-card skins-card';
+    const h2 = document.createElement('h2');
+    h2.textContent = 'Скины курьера';
+    card.appendChild(h2);
+
+    const list = document.createElement('div');
+    list.className = 'skins-list';
+
+    for (const skin of SKINS) {
+      const unlocked = skin.isUnlocked();
+      const isSelected = skin.id === selectedId;
+
+      const row = document.createElement('div');
+      row.className = 'skin-row' + (isSelected ? ' skin-selected' : '') + (!unlocked ? ' skin-locked' : '');
+
+      const swatch = document.createElement('div');
+      swatch.className = 'skin-swatch';
+      swatch.style.background = `linear-gradient(135deg, #${skin.shirt.toString(16).padStart(6, '0')} 50%, #${skin.pants.toString(16).padStart(6, '0')} 50%)`;
+
+      const info = document.createElement('div');
+      info.className = 'skin-info';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'skin-name';
+      nameEl.textContent = `${skin.emoji} ${skin.name}${isSelected ? ' ✓' : ''}`;
+      info.appendChild(nameEl);
+      if (!unlocked && skin.conditionText) {
+        const condEl = document.createElement('div');
+        condEl.className = 'skin-condition';
+        condEl.textContent = `🔒 ${skin.conditionText}`;
+        info.appendChild(condEl);
+      }
+
+      row.appendChild(swatch);
+      row.appendChild(info);
+
+      if (unlocked && !isSelected) {
+        const btn = document.createElement('button');
+        btn.className = 'skin-select-btn';
+        btn.textContent = 'Выбрать';
+        btn.addEventListener('click', () => {
+          saveSelectedSkinId(skin.id);
+          if (onSkinSelect) onSkinSelect(skin.id);
+          this.closeSkins();
+        });
+        row.appendChild(btn);
+      } else if (!unlocked) {
+        const lock = document.createElement('div');
+        lock.className = 'skin-lock';
+        lock.textContent = '🔒';
+        row.appendChild(lock);
+      }
+
+      list.appendChild(row);
+    }
+
+    card.appendChild(list);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.id = 'btn-skins-close';
+    closeBtn.className = 'skin-select-btn';
+    closeBtn.textContent = 'Закрыть';
+    closeBtn.style.alignSelf = 'center';
+    closeBtn.addEventListener('click', () => this.closeSkins());
+    card.appendChild(closeBtn);
+
+    el.appendChild(card);
+    document.body.appendChild(el);
+    this._skinsEl = el;
+    el.addEventListener('click', (e) => { if (e.target === el) this.closeSkins(); });
+  }
+
+  closeSkins() {
+    if (!this._skinsEl) return;
+    this._skinsEl.remove();
+    this._skinsEl = null;
+  }
 
   setTimer(t) { this.timerEl.textContent = `${t.toFixed(1)} c`; }
 
@@ -193,8 +406,61 @@ export class UI {
     this.loseOverlay.classList.add('hidden');
   }
 
-  showWin(time, pizzas) {
-    this.winStats.textContent = `Время: ${time.toFixed(1)} с — уцелело пицц: ${pizzas}/4`;
+  showWin(time, pizzas, peer) {
+    this.winStats.textContent = '';
+
+    if (!peer || typeof peer !== 'object') {
+      this.winStats.textContent = `Время: ${time.toFixed(1)} с — уцелело пицц: ${pizzas}/4`;
+      this.winOverlay.classList.remove('hidden');
+      return;
+    }
+
+    const peerFinishSec = (peer.finished && Number.isFinite(peer.finishTime) && peer.finishTime > 0)
+      ? Number(peer.finishTime)
+      : null;
+
+    const rows = [
+      { name: i18n.translate('Ты'), timeText: `Время: ${time.toFixed(1)} с`, pizzas: Math.max(0, pizzas) },
+      {
+        name: peer.nickname || '???',
+        timeText: peerFinishSec != null ? `Время: ${peerFinishSec.toFixed(1)} с` : i18n.translate('Не финишировал'),
+        pizzas: Math.max(0, Number(peer.pizzas) || 0),
+      },
+    ];
+
+    let winnerIdx = 0;
+    if (peerFinishSec != null) {
+      winnerIdx = time <= peerFinishSec ? 0 : 1;
+    }
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'mp-results-title';
+    titleEl.textContent = i18n.translate('Итоги гонки');
+    this.winStats.appendChild(titleEl);
+
+    const table = document.createElement('table');
+    table.className = 'mp-results';
+    rows.forEach((row, idx) => {
+      const tr = document.createElement('tr');
+      if (idx === winnerIdx) tr.classList.add('mp-row-winner');
+      const nameTd = document.createElement('td');
+      nameTd.textContent = row.name;
+      const timeTd = document.createElement('td');
+      timeTd.textContent = row.timeText;
+      const pizzaTd = document.createElement('td');
+      pizzaTd.textContent = `🍕 ${row.pizzas}/4`;
+      tr.appendChild(nameTd);
+      tr.appendChild(timeTd);
+      tr.appendChild(pizzaTd);
+      table.appendChild(tr);
+    });
+    this.winStats.appendChild(table);
+
+    const banner = document.createElement('div');
+    banner.className = 'mp-results-banner';
+    banner.textContent = i18n.translate(`🏆 Победитель: ${rows[winnerIdx].name}`);
+    this.winStats.appendChild(banner);
+
     this.winOverlay.classList.remove('hidden');
   }
 
