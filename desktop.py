@@ -15,8 +15,7 @@ try:
 except ImportError:
     websockets = None
 
-UPDATE_VERSION_URL = ""  # Вставьте сюда raw-ссылку на version.json с GitHub, например:
-                         # "https://raw.githubusercontent.com/USER/REPO/main/version.json"
+UPDATE_VERSION_URL = "https://raw.githubusercontent.com/jopkakop87-ai/Drunk-Delivery/main/version.json"
 
 
 def get_app_dir():
@@ -38,56 +37,60 @@ def resource_path(rel_path):
 
 def ensure_game_data():
     bundled = resource_path("dist")
-    if os.path.isdir(GAME_DATA_DIR):
-        shutil.rmtree(GAME_DATA_DIR)
-    shutil.copytree(bundled, GAME_DATA_DIR)
+    if not os.path.isdir(GAME_DATA_DIR):
+        shutil.copytree(bundled, GAME_DATA_DIR)
 
 
 def read_local_version():
     try:
         with open(VERSION_FILE, "r", encoding="utf-8") as f:
-            return float(json.load(f).get("version", 0))
+            return float(json.load(f).get("version", 1))
     except (OSError, ValueError):
-        return 0.0
+        return 1.0
 
 
 def apply_update(url):
     try:
-        with urllib.request.urlopen(url, timeout=15) as resp:
+        req = urllib.request.Request(url, headers={"User-Agent": "DrunkDeliveryUpdater"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         remote_version = float(data.get("version", 0))
         if remote_version <= read_local_version():
             return
 
-        zip_url = UPDATE_VERSION_URL.rsplit("/", 1)[0] + "/" + str(data.get("dist_zip", "dist.zip"))
-        zip_path = os.path.join(APP_DIR, "_update_dist.zip")
-        urllib.request.urlretrieve(zip_url, zip_path)
+        zip_url = str(data.get("dist_url") or "").strip()
+        if not zip_url:
+            return
 
-        temp_dir = GAME_DATA_DIR + "_new"
-        if os.path.isdir(temp_dir):
-            shutil.rmtree(temp_dir)
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(temp_dir)
+        with urllib.request.urlopen(urllib.request.Request(zip_url, headers={"User-Agent": "DrunkDeliveryUpdater"}), timeout=15) as resp:
+            data_zip = resp.read()
+        import io
+        with zipfile.ZipFile(io.BytesIO(data_zip), "r") as zf:
+            for member in zf.infolist():
+                if not member.filename or member.filename.endswith("/"):
+                    continue
+                target = os.path.normpath(os.path.join(GAME_DATA_DIR, member.filename))
+                if not target.startswith(os.path.abspath(GAME_DATA_DIR) + os.sep):
+                    continue
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with zf.open(member) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
 
-        backup_dir = GAME_DATA_DIR + "_old"
-        if os.path.isdir(backup_dir):
-            shutil.rmtree(backup_dir)
-        os.rename(GAME_DATA_DIR, backup_dir)
         try:
-            os.rename(temp_dir, GAME_DATA_DIR)
+            os.makedirs(GAME_DATA_DIR, exist_ok=True)
+            with open(VERSION_FILE, "w", encoding="utf-8") as f:
+                json.dump({"version": int(remote_version)}, f)
         except OSError:
-            os.rename(backup_dir, GAME_DATA_DIR)
-            raise
-        shutil.rmtree(backup_dir, ignore_errors=True)
-        os.remove(zip_path)
-    except Exception as e:
-        print("Update check failed:", e)
+            pass
+    except Exception:
+        pass
 
 
 def start_update_thread():
     if not UPDATE_VERSION_URL:
         return
     threading.Thread(target=apply_update, args=(UPDATE_VERSION_URL,), daemon=True).start()
+
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
