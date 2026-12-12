@@ -1,0 +1,210 @@
+const LANG_KEY = 'drunkdelivery-lang';
+export const SETTINGS_KEY = 'drunkdelivery-settings';
+
+function readAllSettings() {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { return {}; }
+}
+
+export function saveSettings(patch) {
+  const all = Object.assign(readAllSettings(), patch);
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(all));
+  if (all.lang) localStorage.setItem(LANG_KEY, all.lang);
+  try { window.pywebview?.api?.save_settings?.(all); } catch (e) {}
+}
+
+export function loadAllSettings() {
+  const local = readAllSettings();
+  if (!local.lang && localStorage.getItem(LANG_KEY)) local.lang = localStorage.getItem(LANG_KEY);
+  return local;
+}
+
+export async function loadSettingsFromDesktop() {
+  try {
+    const data = await window.pywebview?.api?.load_settings?.();
+    if (data && typeof data === 'object') {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+      if (data.lang) localStorage.setItem(LANG_KEY, data.lang);
+      return data;
+    }
+  } catch (e) {}
+  return null;
+}
+
+const EXACT = {
+  'Уровень 1: Дневная улица': 'Level 1: Sunny Street',
+  'Дневная улица': 'Sunny Street',
+  'Узкий мост': 'Narrow Bridge',
+  'Ночной город': 'Night City',
+  'Ледяной каток': 'Ice Rink',
+  'Оживлённое шоссе': 'Busy Highway',
+  'Крыша небоскрёба': 'Skyscraper Roof',
+  'Бесконечный режим': 'Endless Mode',
+
+  '∞ Бесконечный': '∞ Endless',
+  'Бесконечный режим: трасса генерируется без конца': 'Endless mode: the road is generated forever',
+  '🌐 Создать комнату': '🌐 Create Room',
+  'Создать комнату для друга': 'Create a room for a friend',
+  'Войти': 'Join',
+  'КОД': 'CODE',
+
+  'Друг подключён!': 'Friend connected!',
+  'Ожидание друга...': 'Waiting for friend...',
+  'Сервер недоступен': 'Server unavailable',
+  'Комната не найдена': 'Room not found',
+  'Подключение к серверу...': 'Connecting to server...',
+
+  'ДОСТАВКА СОСТОЯЛАСЬ! 🎉': 'DELIVERY COMPLETE! 🎉',
+  'Пицца уничтожена... 😭': 'Pizza destroyed... 😭',
+  'Все коробки разлетелись. Клиент голоден!': 'All the boxes are gone. The client is hungry!',
+  'Следующий уровень →': 'Next level →',
+  'Заново (R)': 'Restart (R)',
+
+  'WASD — идти, ПРОБЕЛ — прыжок, мышь — камера. Довези пиццу до арки!':
+    'WASD — move, SPACE — jump, mouse — camera. Deliver the pizza to the arch!',
+
+  '⚡ ЭНЕРГЕТИКА! x2 шатание, 5 секунд': '⚡ ENERGY! x2 wobble, 5 seconds',
+
+  'Настройки': 'Settings',
+  'Язык': 'Language',
+  'Громкость звука': 'Sound volume',
+  'Чувствительность мыши': 'Mouse sensitivity',
+  'Закрыть': 'Close',
+};
+
+const PATTERNS = [
+  [/^Уровень (\d+): (.+)$/u, (_, n, name) => `Level ${n}: ${EXACT[name] || name}`],
+  [/^Время: ([\d.]+) с — уцелело пицц: (.+)\/4$/u, (_, t, p) => `Time: ${t} s — pizzas left: ${p}/4`],
+  [/^Пройдено дистанция: (\d+) м$/u, (_, d) => `Distance covered: ${d} m`],
+  [/^(?:(\d+) м · )?Рекорд(?:: ?(\d+) м)?$/u, (m, cur, best) => {
+    if (cur != null && best != null) return `${cur} m · Record: ${best} m`;
+    if (cur != null) return `${cur} m`;
+    return 'Record';
+  }],
+  [/^(\d+) м$/u, (_, d) => `${d} m`],
+  [/^Рекорд: (\d+) м$/u, (_, b) => `Record: ${b} m`],
+  [/^Код скопирован!$/u, () => 'Code copied!'],
+  [/(Друг подключён!)/gu, (m, p) => EXACT[p]],
+  [/(Ожидание друга\.\.\.)/gu, (m, p) => EXACT[p]],
+];
+
+class I18n {
+  constructor() {
+    this.lang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'ru';
+    this.originals = new WeakMap();
+    this.observer = null;
+  }
+
+  translate(text) {
+    if (this.lang !== 'en') return text;
+    const t = String(text);
+    if (!t.trim()) return t;
+    if (EXACT[t]) return EXACT[t];
+    for (const [re, fn] of PATTERNS) {
+      if (!re.test(t)) continue;
+      re.lastIndex = 0;
+      const out = t.replace(re, fn);
+      if (out !== t) return out;
+    }
+    return t;
+  }
+
+  translateNode(node) {
+    if (node.parentNode && node.parentNode.dataset && node.parentNode.dataset.i18nSkip != null) return;
+    const text = node.nodeValue;
+    if (!text || !text.trim()) return;
+    const translated = this.translate(text);
+    if (translated === text) {
+      if (this.lang === 'en' && !this.originals.has(node)) this.originals.set(node, text);
+      return;
+    }
+    if (!this.originals.has(node)) this.originals.set(node, text);
+    node.nodeValue = translated;
+  }
+
+  restoreNode(node) {
+    const original = this.originals.get(node);
+    if (original != null && node.nodeValue !== original) {
+      this.originals.delete(node);
+      node.nodeValue = original;
+    }
+  }
+
+  applyAll(root) {
+    const walker = document.createTreeWalker(
+      root || document.body,
+      NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT
+    );
+    let n = walker.currentNode;
+    do {
+      if (n.nodeType === Node.TEXT_NODE) this.translateNode(n);
+      else if (n.tagName === 'INPUT' && n.placeholder) {
+        const translated = this.translate(n.placeholder);
+        if (!this.originals.has(n)) this.originals.set(n, n.placeholder);
+        n.placeholder = translated;
+      }
+    } while ((n = walker.nextNode()));
+  }
+
+  setLang(lang) {
+    const next = lang === 'en' ? 'en' : 'ru';
+    if (next === this.lang) return;
+    this.lang = next;
+    localStorage.setItem(LANG_KEY, this.lang);
+    saveSettings({ lang: this.lang });
+    document.documentElement.lang = this.lang;
+
+    if (this.lang === 'en') {
+      this.applyAll(document.body);
+      if (!this.observer) {
+        this.observer = new MutationObserver((mutations) => {
+          for (const m of mutations) {
+            if (m.type === 'attributes') {
+              const el = m.target;
+              if (el.tagName === 'INPUT' && el.placeholder != null) {
+                const translated = this.translate(el.placeholder);
+                if (!this.originals.has(el)) this.originals.set(el, el.placeholder);
+                else if (translated !== this.originals.get(el) && !el.__i18nJustSet) {
+                  this.originals.set(el, el.placeholder);
+                }
+                if (el.placeholder !== translated && !el.__i18nJustSet) el.placeholder = translated;
+              }
+            } else {
+              for (const node of m.addedNodes) {
+                if (node.nodeType === Node.TEXT_NODE) this.translateNode(node);
+                else if (node.nodeType === Node.ELEMENT_NODE) this.applyAll(node);
+              }
+              if (m.type === 'characterData' && m.target.parentNode) this.translateNode(m.target);
+            }
+          }
+        });
+      }
+      this.observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['placeholder'],
+      });
+    } else if (this.observer) {
+      this.observer.disconnect();
+      this.observer = null;
+      const walker = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT
+      );
+      let n = walker.currentNode;
+      do {
+        if (n.nodeType === Node.TEXT_NODE) {
+          if (!(n.parentNode && n.parentNode.dataset && n.parentNode.dataset.i18nSkip != null)) this.restoreNode(n);
+        } else if (n.tagName === 'INPUT' && this.originals.has(n)) {
+          n.placeholder = this.originals.get(n);
+          this.originals.delete(n);
+        }
+      } while ((n = walker.nextNode()));
+    }
+
+    window.dispatchEvent(new CustomEvent('i18n:change', { detail: { lang: this.lang } }));
+  }
+}
+
+export const i18n = new I18n();

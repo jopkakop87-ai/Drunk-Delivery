@@ -1,0 +1,307 @@
+import os
+import re
+import sys
+import json
+import shutil
+import zipfile
+import asyncio
+import threading
+import traceback
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    import websockets
+except ImportError:
+    websockets = None
+
+UPDATE_VERSION_URL = ""  # Вставьте сюда raw-ссылку на version.json с GitHub, например:
+                         # "https://raw.githubusercontent.com/USER/REPO/main/version.json"
+
+
+def get_app_dir():
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+APP_DIR = get_app_dir()
+GAME_DATA_DIR = os.path.join(APP_DIR, "game_data")
+VERSION_FILE = os.path.join(GAME_DATA_DIR, "version.json")
+
+
+def resource_path(rel_path):
+    if getattr(sys, 'frozen', False):
+        return os.path.join(sys._MEIPASS, rel_path)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), rel_path)
+
+
+def ensure_game_data():
+    bundled = resource_path("dist")
+    if os.path.isdir(GAME_DATA_DIR):
+        shutil.rmtree(GAME_DATA_DIR)
+    shutil.copytree(bundled, GAME_DATA_DIR)
+
+
+def read_local_version():
+    try:
+        with open(VERSION_FILE, "r", encoding="utf-8") as f:
+            return float(json.load(f).get("version", 0))
+    except (OSError, ValueError):
+        return 0.0
+
+
+def apply_update(url):
+    try:
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        remote_version = float(data.get("version", 0))
+        if remote_version <= read_local_version():
+            return
+
+        zip_url = UPDATE_VERSION_URL.rsplit("/", 1)[0] + "/" + str(data.get("dist_zip", "dist.zip"))
+        zip_path = os.path.join(APP_DIR, "_update_dist.zip")
+        urllib.request.urlretrieve(zip_url, zip_path)
+
+        temp_dir = GAME_DATA_DIR + "_new"
+        if os.path.isdir(temp_dir):
+            shutil.rmtree(temp_dir)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(temp_dir)
+
+        backup_dir = GAME_DATA_DIR + "_old"
+        if os.path.isdir(backup_dir):
+            shutil.rmtree(backup_dir)
+        os.rename(GAME_DATA_DIR, backup_dir)
+        try:
+            os.rename(temp_dir, GAME_DATA_DIR)
+        except OSError:
+            os.rename(backup_dir, GAME_DATA_DIR)
+            raise
+        shutil.rmtree(backup_dir, ignore_errors=True)
+        os.remove(zip_path)
+    except Exception as e:
+        print("Update check failed:", e)
+
+
+def start_update_thread():
+    if not UPDATE_VERSION_URL:
+        return
+    threading.Thread(target=apply_update, args=(UPDATE_VERSION_URL,), daemon=True).start()
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=GAME_DATA_DIR, **kwargs)
+
+    def log_message(self, format, *args):
+        pass
+
+
+MP_PORT = 8080
+HTTP_PORT = 18080
+MAX_PLAYERS_PER_ROOM = 2
+ROOM_ID_RE = re.compile(r"^[A-Z0-9]{4}$")
+
+
+async def _mp_handler(ws):
+    rooms = ws.mp_rooms
+    socket_room = ws.mp_socket_room
+
+    async def send(msg):
+        try:
+            await ws.send(json.dumps(msg, ensure_ascii=False))
+        except Exception:
+            pass
+
+    async def send_to(peer, msg):
+        try:
+            await peer.send(json.dumps(msg, ensure_ascii=False))
+        except Exception:
+            pass
+
+    async def leave_room():
+        room_id = socket_room.pop(ws, None)
+        if not room_id:
+            return
+        peers = rooms.get(room_id)
+        if peers is not None:
+            peers.discard(ws)
+            for peer in list(peers):
+                await send_to(peer, {"type": "peer_left"})
+            if not peers:
+                rooms.pop(room_id, None)
+
+    async def broadcast(msg):
+        room_id = socket_room.get(ws)
+        if not room_id:
+            return
+        for peer in list(rooms.get(room_id, ())):
+            if peer is not ws:
+                await send_to(peer, msg)
+
+    try:
+        async for raw in ws:
+            try:
+                msg = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(msg, dict):
+                continue
+
+            mtype = msg.get("type")
+            if mtype == "create":
+                room_id = str(msg.get("roomId") or "").strip().upper()
+                if not ROOM_ID_RE.match(room_id):
+                    await send({"type": "error", "message": "Неверный код комнаты"})
+                    continue
+                await leave_room()
+                if room_id in rooms:
+                    await send({"type": "error", "message": "Комната уже существует"})
+                    continue
+                rooms[room_id] = {ws}
+                socket_room[ws] = room_id
+                await send({"type": "created", "roomId": room_id})
+            elif mtype == "join":
+                room_id = str(msg.get("roomId") or "").strip().upper()
+                if not ROOM_ID_RE.match(room_id):
+                    await send({"type": "error", "message": "Неверный код комнаты"})
+                    continue
+                peers = rooms.get(room_id)
+                if not peers:
+                    await send({"type": "error", "message": "Комната не найдена"})
+                    continue
+                if len(peers) >= MAX_PLAYERS_PER_ROOM:
+                    await send({"type": "error", "message": "Комната заполнена"})
+                    continue
+                await leave_room()
+                peers.add(ws)
+                socket_room[ws] = room_id
+                await send({"type": "joined", "roomId": room_id})
+                for peer in list(peers):
+                    if peer is not ws:
+                        await send_to(peer, {"type": "peer_joined"})
+            elif mtype == "state":
+                await broadcast({"type": "state", "state": msg.get("state")})
+            else:
+                await broadcast(msg)
+    except Exception:
+        pass
+    finally:
+        await leave_room()
+
+
+SERVER_ERROR_LOG = os.path.join(APP_DIR, "server_error.log")
+
+
+def _log_server_error(text):
+    try:
+        with open(SERVER_ERROR_LOG, "a", encoding="utf-8") as f:
+            import traceback
+            f.write(f"[{threading.current_thread().name}] {text}\n{traceback.format_exc()}\n")
+    except OSError:
+        pass
+
+
+def _run_mp_server():
+    rooms = {}
+    socket_room = {}
+
+    async def handler(websocket):
+        try:
+            websocket.mp_rooms = rooms
+            websocket.mp_socket_room = socket_room
+            await _mp_handler(websocket)
+        except Exception as e:
+            print("Ошибка обработки WebSocket-клиента:", e, flush=True)
+            traceback.print_exc()
+
+    async def main():
+        try:
+            async with websockets.serve(handler, "127.0.0.1", MP_PORT) as server:
+                host, port = server.sockets[0].getsockname()[:2]
+                print(f"[MP] WebSocket-сервер запущен на {host}:{port}", flush=True)
+                print("WS SERVER STARTED ON 8080", flush=True)
+                await asyncio.Future()
+        except Exception as e:
+            print("Ошибка запуска WebSocket-сервера:", e, flush=True)
+            traceback.print_exc()
+
+    try:
+        asyncio.run(main())
+    except Exception as e:
+        print("Критическая ошибка WebSocket-сервера:", e, flush=True)
+        traceback.print_exc()
+        _log_server_error(f"Ошибка WebSocket-сервера: {e}")
+
+
+def start_mp_server_thread():
+    if websockets is None:
+        _log_server_error("Пакет websockets не установлен (ImportError)")
+        return
+    threading.Thread(target=_run_mp_server, name="MPWebSocketServer", daemon=True).start()
+
+
+def create_http_server():
+    server = ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), QuietHandler)
+    return server, server.server_address[1]
+
+
+SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
+
+
+class Api:
+    def load_settings(self):
+        try:
+            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError):
+            pass
+        return {}
+
+    def save_settings(self, data):
+        try:
+            if not isinstance(data, dict):
+                return False
+            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            return True
+        except OSError:
+            return False
+
+
+def main():
+    ensure_game_data()
+    start_update_thread()
+    start_mp_server_thread()
+
+    server, port = create_http_server()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    import webview
+    url = f"http://127.0.0.1:{port}/"
+    icon_path = resource_path("icon.ico")
+    api = Api()
+    if os.path.exists(icon_path):
+        try:
+            webview.create_window(
+                "Drunk Delivery Simulator", url, width=1280, height=720, maximized=True,
+                icon=icon_path, js_api=api
+            )
+        except TypeError:
+            webview.create_window(
+                "Drunk Delivery Simulator", url, width=1280, height=720, maximized=True,
+                js_api=api
+            )
+    else:
+        webview.create_window(
+            "Drunk Delivery Simulator", url, width=1280, height=720, maximized=True,
+            js_api=api
+        )
+    webview.start()
+
+
+if __name__ == "__main__":
+    main()

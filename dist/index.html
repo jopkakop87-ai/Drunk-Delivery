@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Drunk Delivery Simulator</title>
+    <script type="module" crossorigin src="./assets/index-WxM1OdsB.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-D6vQaV9N.css">
+  </head>
+  <body>
+    <div id="hud">
+      <div id="level-indicator">Уровень 1: Дневная улица</div>
+      <div id="pizza-counter">🍕 x 4</div>
+      <div id="timer">0.0 c</div>
+    </div>
+    <div id="buff-indicator" class="hidden"></div>
+    <div id="hint">WASD — идти, ПРОБЕЛ — прыжок, мышь — камера. Довези пиццу до арки!</div>
+
+    <div id="mp-panel">
+      <button id="btn-mp-create" title="Создать комнату для друга">🌐 Создать комнату</button>
+      <span id="mp-code-row" class="hidden">
+        <button id="btn-mp-copy" title="Копировать код"></button>
+      </span>
+      <span id="mp-join-row" class="hidden">
+        <input id="mp-code-input" maxlength="4" placeholder="КОД" autocomplete="off" spellcheck="false" />
+        <button id="btn-mp-join">Войти</button>
+      </span>
+      <div id="mp-status"></div>
+    </div>
+
+    <div id="overlay-win" class="overlay hidden">
+      <h1>ДОСТАВКА СОСТОЯЛАСЬ! 🎉</h1>
+      <p id="win-stats"></p>
+      <button id="btn-next-level">Следующий уровень →</button>
+      <button id="btn-restart-win">Заново (R)</button>
+    </div>
+
+    <div id="overlay-lose" class="overlay hidden">
+      <h1>Пицца уничтожена... 😭</h1>
+      <p>Все коробки разлетелись. Клиент голоден!</p>
+      <button id="btn-restart-lose">Заново (R)</button>
+    </div>
+
+  </body>
+</html>
