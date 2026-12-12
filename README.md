@@ -5,15 +5,15 @@
 # 🍕 Drunk Delivery Simulator
 
 **A chaotic 3D physics-based courier delivery game built with Three.js & Cannon-es.**  
-*Keep your balance, dodge angry dogs and tumbleweeds, ride skateboards, and pass ticking bombs to your friends!*
+*Keep your balance, outrun a Cyber Boss, carry fragile aquariums and fireworks, unlock 3D hats, and link up with friends!*
 
 [![Version](https://shields.io)](https://github.com)
 [![Platform](https://shields.io)](https://github.com)
 [![Engine](https://shields.io)](https://threejs.org)
-[![Multiplayer](https://shields.io)](#-multiplayer--hot-potato-mode)
+[![Multiplayer](https://shields.io)](#-key-features-v200)
 [![Auto-Update](https://shields.io)](#-installation--auto-updates)
 
-[Download Latest Release (v1.2.0)](https://github.com) • [Report a Bug](https://github.com)
+[Download Latest Release (v2.0.0)](https://github.com) • [Report a Bug](https://github.com)
 
 </div>
 
@@ -21,22 +21,20 @@
 
 ## 🎮 About the Game
 
-You are the clumsiest courier in town, and your only job is to deliver fragile stacks of **pizzas, wedding cakes, and slippery watermelons** to the finish arch before time runs out. Every sharp turn, banana peel, trampoline, or gust of wind threatens to send your cargo flying across the street!
+You are the clumsiest courier in town, and your only job is to deliver fragile stacks of **pizzas, wedding cakes, slippery watermelons, goldfish aquariums, and fireworks** to the finish arch before time runs out. Every sharp turn, banana peel, trampoline, or rival robot threatens to send your cargo flying!
 
 ---
 
-## ✨ Key Features (v1.2.0)
+## ✨ Key Features (v2.0.0)
 
-* **⚖️ Real-Time Stack Physics:** Every box, cake tier, and watermelon reacts independently to momentum, jumps, and collisions.
-* **🌐 Multiplayer Lobby & Radmin VPN Support:** Browse active rooms, see host nicknames and player counts (`1/2`), or connect directly via **Server IP** over LAN / Radmin VPN.
-* **💣 Co-op "Hot Potato" Mode:** A chaotic 15-second bomb-passing minigame! Shove your friend (`E`) or collide with them to transfer the ticking bomb before it blows up.
-* **⚡ Game-Changing Power-Ups:**
-  * **Energy Drink:** Boosts movement speed and dynamically speeds up the procedural synth soundtrack.
-  * **Skateboard:** Hop on a board for a rapid speed burst across the road.
-  * **Balance Magnet:** Stabilizes your cargo stack so you can take aggressive corners without dropping a single box.
-* **🌦️ Dynamic Weather & Day/Night Cycle:** In **Endless Mode**, smoothly transition from sunny day to sunset, dark night (with a courier flashlight), and slippery rainstorms every 150 meters.
-* **👕 Skins Garage & Running Trails:** Unlock **Ninja, Golden VIP, and Cyborg** outfits alongside **Dust, Fire, and Rainbow** running trails by beating distance records and clearing levels.
-* **🎵 Procedural Web Audio Soundtrack:** Built-in dynamic synth music and sound effects with zero external audio files required.
+* **⚖️ Real-Time Stack Physics & PBR Visuals:** Procedural asphalt textures, enhanced lighting, and an expressive courier with a thermal backpack, blinking eyes, and dynamic body-lean physics.
+* **🗺️ Level Select & Star Ratings:** Jump straight into any of the **8 handcrafted levels** and earn up to **3 stars** per run based on surviving cargo.
+* **🤖 Cyber Boss Rival Race:** Race head-to-head against an AI Cyber Courier down neon streets while dodging energy traps.
+* **🌐 Multiplayer Lobby, Rope Tether & Hot Potato:** Browse active rooms or connect via **Radmin VPN / LAN**, link up with your friend using an elastic **3D Co-op Rope**, pass a ticking 15-second bomb in **Hot Potato**, and flash quick emotes (`1`–`4`).
+* **🪙 Tip Coins, Upgrades Shop & 3D Hats:** Collect gold tip coins along the road to buy permanent perks (**Magnetic Tray**, **Spring Boots**, **Super Thermos**) and equip **3D Hats** (Chef Hat, Cowboy Hat, Spinning Propeller Cap, and Golden Crown) over any skin.
+* **⚡ Game-Changing Power-Ups:** Grab the **Energy Drink**, ride the **Skateboard** for a speed burst, or activate the **Balance Magnet** to stabilize your stack on sharp turns.
+* **🌦️ Dynamic Weather, Skins & Running Trails:** Experience day, sunset, night (with a flashlight), and rainstorms in **Endless Mode**, plus unlockable outfits (**Ninja, Golden VIP, Cyborg**) and running trails (**Dust, Fire, Rainbow**).
+* **⚙️ Modern Tabbed Settings & Procedural Audio:** Clean settings menu with **Audio**, **Graphics & Camera**, and **Controls & Language** tabs, backed by a dynamic Web Audio synth soundtrack.
 
 ---
 
@@ -47,10 +45,11 @@ You are the clumsiest courier in town, and your only job is to deliver fragile s
 | **1** | **Sunny Street** | 🍕 Pizza Boxes | Classic neighborhood run, banana peels, pedestrians |
 | **2** | **Narrow Bridge** | 🍕 Pizza Boxes | Tight path over water, bounce trampolines |
 | **3** | **Night City** | 🎂 Wedding Cake | Low visibility, open manholes, heavy multi-tier cake |
-| **4** | **Ice Rink** | 🍕 Pizza Boxes | Ultra-slippery frozen road, patrolling angry dogs |
+| **4** | **Ice Rink** | 🐠 Goldfish Aquarium | Ultra-slippery frozen road, angry dogs, sloshing glass tank |
 | **5** | **Busy Highway** | 🎂 Wedding Cake | High-speed traffic, narrow gaps, strict timer |
 | **6** | **Skyscraper Roof** | 🍕 Pizza Boxes | Strong crosswinds pushing your stack off balance |
 | **7** | **Wild West** | 🍉 Watermelons | Desert canyon road, cacti, rolling tumbleweeds |
+| **8** | **Cyber City** | 🧨 Firework Boxes | Neon road, energy traps, rival **Cyber Boss** race |
 | **∞** | **Endless Mode** | 🎲 Random Cargo | Infinite procedural road + dynamic weather & day/night |
 
 ---
@@ -62,7 +61,8 @@ You are the clumsiest courier in town, and your only job is to deliver fragile s
 | **`W` `A` `S` `D`** | Move & steer courier |
 | **`Space`** | Jump over obstacles |
 | **`Mouse`** | Rotate camera |
-| **`E`** | Dash / Shove friend (pass the bomb in Hot Potato!) |
+| **`E`** | Dash / Shove friend (pass the bomb in Hot Potato) |
+| **`1` `2` `3` `4`** | Flash quick co-op emotes in Multiplayer |
 
 ---
 
