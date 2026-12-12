@@ -103,16 +103,30 @@ export class CourierModel {
   startKnockback(dirX, dirZ, speed = 8.0, duration = 0.45) {
     const len = Math.hypot(dirX, dirZ);
     if (len < 0.001) return;
-    this.knockbackVel.set((dirX / len) * speed, 0, (dirZ / len) * speed);
+    const MAX_HORIZONTAL_SPEED = 22;
+    let vx = (dirX / len) * speed;
+    let vz = (dirZ / len) * speed;
+    if (vx > MAX_HORIZONTAL_SPEED) vx = MAX_HORIZONTAL_SPEED;
+    else if (vx < -MAX_HORIZONTAL_SPEED) vx = -MAX_HORIZONTAL_SPEED;
+    if (vz > MAX_HORIZONTAL_SPEED) vz = MAX_HORIZONTAL_SPEED;
+    else if (vz < -MAX_HORIZONTAL_SPEED) vz = -MAX_HORIZONTAL_SPEED;
+    this.knockbackVel.set(vx, 0, vz);
     this.knockbackTimer = duration;
   }
 
   applyKnockback(dt) {
     if (this.knockbackTimer <= 0) return false;
+    const MAX_HORIZONTAL_STEP = 22 * dt;
     this.knockbackTimer -= dt;
     const decay = Math.max(0, this.knockbackTimer / 0.45);
-    this.group.position.x += this.knockbackVel.x * decay * dt;
-    this.group.position.z += this.knockbackVel.z * decay * dt;
+    let stepX = this.knockbackVel.x * decay * dt;
+    let stepZ = this.knockbackVel.z * decay * dt;
+    if (stepX > MAX_HORIZONTAL_STEP) stepX = MAX_HORIZONTAL_STEP;
+    else if (stepX < -MAX_HORIZONTAL_STEP) stepX = -MAX_HORIZONTAL_STEP;
+    if (stepZ > MAX_HORIZONTAL_STEP) stepZ = MAX_HORIZONTAL_STEP;
+    else if (stepZ < -MAX_HORIZONTAL_STEP) stepZ = -MAX_HORIZONTAL_STEP;
+    this.group.position.x += stepX;
+    this.group.position.z += stepZ;
     if (this.knockbackTimer <= 0) {
       this.knockbackVel.set(0, 0, 0);
     }

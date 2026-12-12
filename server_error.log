@@ -1,0 +1,8 @@
+[MPWebSocketServer] Ошибка WebSocket-сервера: asyncio.run() cannot be called from a running event loop
+Traceback (most recent call last):
+  File "C:\Users\user\Desktop\drunkdelivery\desktop.py", line 266, in _run_mp_server
+    asyncio.run(main())
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 191, in run
+    raise RuntimeError(
+RuntimeError: asyncio.run() cannot be called from a running event loop
+

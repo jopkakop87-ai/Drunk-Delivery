@@ -1,9 +1,34 @@
 import * as THREE from 'three';
 import { CourierModel } from './player.js';
+import { i18n } from './i18n.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const SEND_INTERVAL_MS = 50;
-const DEFAULT_SERVER_URL = 'ws://127.0.0.1:8080';
+const DEFAULT_SERVER_PORT = 8080;
+
+function buildWsUrl(ip) {
+  let host = typeof ip === 'string' ? ip.trim() : '';
+  if (!host) host = localStorage.getItem('drunkdelivery-server-ip') || '';
+  host = host.replace(/^wss?:\/\//i, '').replace(/\/+$/, '');
+  if (host.includes(':')) {
+    const [h, p] = host.split(':');
+    host = h;
+    if (/^\d+$/.test(p)) return `ws://${host}:${p}`;
+    return `ws://${host}:${DEFAULT_SERVER_PORT}`;
+  }
+  if (!host) host = '127.0.0.1';
+  return `ws://${host}:${DEFAULT_SERVER_PORT}`;
+}
+
+function getServerIp() {
+  return localStorage.getItem('drunkdelivery-server-ip') || '127.0.0.1';
+}
+
+function setServerIp(ip) {
+  if (typeof ip === 'string' && ip.trim()) {
+    localStorage.setItem('drunkdelivery-server-ip', ip.trim());
+  }
+}
 
 function randomRoomCode() {
   let code = '';
@@ -151,24 +176,193 @@ class RemoteCourier {
 }
 
 export class Multiplayer {
-  constructor({ onPeerConnected, onStatus, onError, onPeerLevelChange, onShove, serverUrl } = {}) {
+  constructor({ onPeerConnected, onStatus, onError, onPeerLevelChange, onShove, onHotPotatoStart, onHotPotatoTransfer, serverUrl, onCreatedOrJoined, onPeerLeft } = {}) {
     this.onPeerConnected = onPeerConnected || (() => {});
     this.onStatus = onStatus || (() => {});
     this.onError = onError || (() => {});
     this.onPeerLevelChange = onPeerLevelChange || (() => {});
     this.onShove = onShove || (() => {});
-    this.serverUrl = serverUrl || import.meta.env?.VITE_MP_SERVER_URL || DEFAULT_SERVER_URL;
+    this.onHotPotatoStart = onHotPotatoStart || (() => {});
+    this.onHotPotatoTransfer = onHotPotatoTransfer || (() => {});
+    this.onCreatedOrJoined = onCreatedOrJoined || (() => {});
+    this.onPeerLeft = onPeerLeft || (() => {});
+    this.serverUrl = buildWsUrl();
     this.ws = null;
     this.peerId = 'peer';
     this.remotes = new Map();
-    this.localState = { x: 0, y: 1.2, z: 0, rotY: 0, pizzas: 4, level: 1, finished: false, finishTime: 0, nickname: '' };
+    this.localState = { x: 0, y: 1.2, z: 0, rotY: 0, pizzas: 4, level: 1, finished: false, finishTime: 0, nickname: '', hasBomb: false };
     this.sendTimer = null;
-    this.role = 'offline';
+    this.role = null;
     this.roomCode = null;
     this.sceneRef = null;
     this.peerPresent = false;
     this.localCourier = null;
     this.lastRemoteLevel = 0;
+    this.hotPotatoActive = false;
+    this.hasBomb = false;
+    this._lobbyWs = null;
+    this.onRoomsListed = null;
+    this.isConnected = false;
+  }
+
+  connect(serverIp) {
+    if (serverIp !== undefined) this.serverUrl = buildWsUrl(serverIp);
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
+
+    let ws;
+    try {
+      ws = new WebSocket(this.serverUrl);
+    } catch (e) {
+      console.warn('[multiplayer] websocket connect failed', e);
+      return;
+    }
+
+    this.ws = ws;
+    const self = this;
+
+    ws.onmessage = (event) => {
+      if (self.ws !== ws) return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      
+      if (msg.type === 'rooms_list' && Array.isArray(msg.rooms)) {
+        if (this.onRoomsListed) this.onRoomsListed(msg.rooms);
+      } else if (msg.type === 'error') {
+        console.warn('[multiplayer] error:', msg.message);
+      }
+    };
+
+    ws.onerror = () => {};
+
+    ws.onclose = () => {
+      if (self.ws !== ws) return;
+      self.ws = null;
+    };
+  }
+
+  requestRooms(callback) {
+    this.onRoomsListed = callback || (() => {});
+    
+    const sendRequest = () => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      try {
+        this.ws.send(JSON.stringify({ type: 'list_rooms' }));
+      } catch (e) {}
+      
+      setTimeout(() => {
+        callback([]);
+      }, 2000);
+    };
+
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      let ws;
+      try {
+        ws = new WebSocket(this.serverUrl);
+      } catch (e) {
+        console.warn('[multiplayer] websocket connect failed', e);
+        callback([]);
+        return;
+      }
+
+      const self = this;
+      let opened = false;
+
+      ws.onopen = () => {
+        if (self.ws !== ws || opened) return;
+        opened = true;
+        self.ws = ws;
+        
+        try {
+          ws.send(JSON.stringify({ type: 'list_rooms' }));
+        } catch (e) {}
+      };
+
+      ws.onmessage = (event) => {
+        if (self.ws !== ws) return;
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        
+        if (msg.type === 'rooms_list' && Array.isArray(msg.rooms)) {
+          callback(msg.rooms);
+        } else if (msg.type === 'error') {
+          console.warn('[multiplayer] error:', msg.message);
+          callback([]);
+        }
+      };
+
+      ws.onerror = () => {};
+
+      ws.onclose = () => {
+        if (!opened) {
+          self.ws = null;
+        } else if (self.ws === ws) {
+          self.ws = null;
+        }
+      };
+    } else {
+      sendRequest();
+    }
+  }
+
+  listRooms(callback) {
+    if (this._lobbyWs) {
+      try { this._lobbyWs.close(); } catch (e) {}
+      this._lobbyWs = null;
+    }
+
+    let ws;
+    try {
+      ws = new WebSocket(this.serverUrl);
+    } catch (e) {
+      console.warn('[multiplayer] lobby websocket failed', e);
+      if (callback) callback([]);
+      return;
+    }
+
+    this._lobbyWs = ws;
+    const self = this;
+
+    ws.onopen = () => {
+      if (self._lobbyWs !== ws) return;
+      try {
+        ws.send(JSON.stringify({ type: 'list_rooms' }));
+      } catch (e) {}
+    };
+
+    ws.onmessage = (event) => {
+      if (self._lobbyWs !== ws) return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.type === 'rooms_list' && Array.isArray(msg.rooms)) {
+        if (callback) callback(msg.rooms);
+        ws.close();
+        self._lobbyWs = null;
+      } else if (msg.type === 'error') {
+        console.warn('[multiplayer] list_rooms error:', msg.message);
+        if (callback) callback([]);
+        ws.close();
+        self._lobbyWs = null;
+      }
+    };
+
+    ws.onerror = () => {};
+
+    ws.onclose = () => {
+      if (self._lobbyWs !== ws) return;
+      self._lobbyWs = null;
+    };
   }
 
   setLocalCourier(courier) {
@@ -208,60 +402,80 @@ export class Multiplayer {
     }
     this.onStatus('Подключение к серверу...');
 
-    let ws;
-    try {
-      ws = new WebSocket(this.serverUrl);
-    } catch (e) {
-      console.warn('[multiplayer] websocket failed', e);
-      this.roomCode = null;
-      this.role = 'offline';
-      this.onError('Ошибка сети: не удалось подключиться');
-      return;
-    }
-
-    this.ws = ws;
-    let opened = false;
-    const self = this;
-
-    ws.onopen = () => {
-      if (self.ws !== ws) return;
-      opened = true;
-      ws.send(JSON.stringify({ type: action, roomId: code }));
-      if (role === 'host') {
-        self.onStatus(`Комната ${code}: ждём друга...`);
-      } else {
-        self.onStatus('Вход в комнату...');
-      }
-    };
-
-    ws.onmessage = (event) => {
-      if (self.ws !== ws) return;
-      let msg;
+    const connectAndSend = () => {
+      let ws;
       try {
-        msg = JSON.parse(event.data);
-      } catch {
+        ws = new WebSocket(this.serverUrl);
+      } catch (e) {
+        console.warn('[multiplayer] websocket failed', e);
+        this.roomCode = null;
+        this.role = 'offline';
+        this.onError('Ошибка сети: не удалось подключиться');
         return;
       }
-      self._handleMessage(msg, scene);
+
+      this.ws = ws;
+      let opened = false;
+      const self = this;
+
+      ws.onopen = () => {
+        if (self.ws !== ws) return;
+        opened = true;
+        this.isConnected = true;
+        try {
+          ws.send(JSON.stringify({ type: action, roomId: code }));
+        } catch (e) {}
+        if (role === 'host') {
+          self.onStatus(`Комната ${code}: ждём друга...`);
+        } else {
+          self.onStatus('Вход в комнату...');
+        }
+      };
+
+      ws.onmessage = (event) => {
+        if (self.ws !== ws) return;
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        self._handleMessage(msg, scene);
+      };
+
+      ws.onerror = () => {};
+
+      ws.onclose = () => {
+        if (self.ws !== ws) return;
+        const wasOpened = opened;
+        self.disconnect();
+        self.onError(wasOpened ? 'Соединение с сервером потеряно' : 'Сервер недоступен. Запустите: npm run server');
+      };
+
+      this._startSending();
     };
 
-    ws.onerror = () => {};
-
-    ws.onclose = () => {
-      if (self.ws !== ws) return;
-      const codeNow = self.roomCode;
-      const wasOpened = opened;
-      self.disconnect();
-      self.onError(wasOpened ? 'Соединение с сервером потеряно' : 'Сервер недоступен. Запустите: npm run server');
-    };
-
-    this._startSending();
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({ type: action, roomId: code }));
+      } catch (e) {}
+      if (role === 'host') {
+        this.onStatus(`Комната ${code}: ждём друга...`);
+      } else {
+        this.onStatus('Вход в комнату...');
+      }
+    } else {
+      connectAndSend();
+    }
   }
 
   _handleMessage(msg, scene) {
     switch (msg.type) {
       case 'created':
         this.onStatus(`Комната ${this.roomCode}: ждём друга...`);
+        if (this.onCreatedOrJoined) {
+          this.onCreatedOrJoined();
+        }
         break;
 
       case 'joined':
@@ -269,6 +483,9 @@ export class Multiplayer {
         this._applyLocalColor();
         this.onStatus('Друг подключён!');
         this.onPeerConnected(this.peerId);
+        if (this.onCreatedOrJoined) {
+          this.onCreatedOrJoined();
+        }
         break;
 
       case 'peer_joined':
@@ -276,6 +493,9 @@ export class Multiplayer {
         this._applyLocalColor();
         this.onStatus('Друг подключён!');
         this.onPeerConnected(this.peerId);
+        if (this.onCreatedOrJoined) {
+          this.onCreatedOrJoined();
+        }
         break;
 
       case 'state': {
@@ -308,7 +528,11 @@ export class Multiplayer {
           this._applyLocalColor();
         }
         if (this.roomCode) {
-          this.onStatus(`Друг отключился. Код: ${this.roomCode} — ждём...`);
+          const isEn = i18n && i18n.lang === 'en';
+          this.onStatus(isEn ? `Friend disconnected. Code: ${this.roomCode} — waiting...` : `Друг отключился. Код: ${this.roomCode} — ждём...`);
+        }
+        if (this.onPeerLeft) {
+          this.onPeerLeft();
         }
         break;
       }
@@ -318,6 +542,25 @@ export class Multiplayer {
         const dirX = typeof msg.dirX === 'number' ? msg.dirX : 0;
         const dirZ = typeof msg.dirZ === 'number' ? msg.dirZ : 0;
         this.onShove(dirX, dirZ);
+        break;
+      }
+
+      case 'hotpotato_start': {
+        this.hotPotatoActive = true;
+        const holderIsLocal = !!msg.hasBomb;
+        this.hasBomb = holderIsLocal && this.role === 'host' || !holderIsLocal && this.role === 'guest';
+        this.localState.hasBomb = this.hasBomb;
+        this.onHotPotatoStart(this.hasBomb ? 'local' : 'remote');
+        break;
+      }
+
+      case 'hotpotato_transfer': {
+        const newHolder = msg.to === 'me' ? 'local' : 'remote';
+        if (this.hotPotatoActive) {
+          this.hasBomb = newHolder === 'local';
+          this.localState.hasBomb = this.hasBomb;
+          this.onHotPotatoTransfer(newHolder);
+        }
         break;
       }
 
@@ -340,6 +583,14 @@ export class Multiplayer {
     this.localState.nickname = value;
   }
 
+  setServerUrl(url) {
+    if (typeof url !== 'string') return;
+    const next = url.trim();
+    if (!next || next === this.serverUrl) return;
+    this.disconnect();
+    this.serverUrl = next;
+  }
+
   getPeerSummary() {
     const remote = this.remotes.get(this.peerId);
     if (!remote) return null;
@@ -356,6 +607,27 @@ export class Multiplayer {
     console.log('[multiplayer] shove отправлен:', dirX.toFixed(2), dirZ.toFixed(2));
     try {
       this.ws.send(JSON.stringify({ type: 'shove', dirX, dirZ }));
+    } catch (e) {}
+  }
+
+  sendHotPotatoStart() {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const hasBomb = Math.random() < 0.5;
+    this.hotPotatoActive = true;
+    this.hasBomb = hasBomb && this.role === 'host' || !hasBomb && this.role === 'guest';
+    this.localState.hasBomb = this.hasBomb;
+    try {
+      this.ws.send(JSON.stringify({ type: 'hotpotato_start', hasBomb }));
+    } catch (e) {}
+    return this.hasBomb ? 'local' : 'remote';
+  }
+
+  sendHotPotatoTransfer(toRemote) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.hotPotatoActive) return;
+    this.hasBomb = !toRemote;
+    this.localState.hasBomb = this.hasBomb;
+    try {
+      this.ws.send(JSON.stringify({ type: 'hotpotato_transfer', to: toRemote ? 'peer' : 'me' }));
     } catch (e) {}
   }
 
@@ -399,15 +671,29 @@ export class Multiplayer {
         ws.close();
       } catch (e) {}
     }
+
+    if (this._lobbyWs) {
+      try { this._lobbyWs.close(); } catch (e) {}
+      this._lobbyWs = null;
+    }
+    
     const scene = this.sceneRef;
     for (const remote of this.remotes.values()) {
       remote.dispose(scene);
     }
     this.remotes.clear();
     this.peerPresent = false;
+    this.isConnected = false;
+    this.hotPotatoActive = false;
+    this.hasBomb = false;
+    this.localState.hasBomb = false;
+    const lastRemoteLevel = this.lastRemoteLevel;
     this.lastRemoteLevel = 0;
+    if (lastRemoteLevel !== null && lastRemoteLevel !== undefined && this.onPeerLevelChange) {
+      this.onPeerLevelChange(0);
+    }
     const wasGuest = this.role === 'guest';
-    this.role = 'offline';
+    this.role = null;
     this.roomCode = null;
     this.sceneRef = null;
     if (wasGuest) {

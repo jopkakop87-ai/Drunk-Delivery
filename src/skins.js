@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { i18n } from './i18n.js';
 
 const SKIN_KEY = 'drunkdelivery-skin';
+const TRAIL_KEY = 'drunkdelivery-trail';
 const ENDLESS_BEST_KEY = 'drunkdelivery-endless-best';
 const LEVELS_CLEARED_KEY = 'drunkdelivery-levels-cleared';
 
@@ -46,8 +47,47 @@ export const SKINS = [
   },
 ];
 
+export const TRAILS = [
+  {
+    id: 'none',
+    get name() { return i18n.translate('Без следа'); },
+    emoji: '🚫',
+    conditionText: null,
+    isUnlocked: () => true,
+  },
+  {
+    id: 'dust',
+    get name() { return i18n.translate('Облачка пыли'); },
+    emoji: '💨',
+    color: 0xffffff,
+    get conditionText() { return i18n.translate('Рекорд 50 м в бесконечном режиме'); },
+    isUnlocked: () => getEndlessBest() >= 50,
+  },
+  {
+    id: 'fire',
+    get name() { return i18n.translate('Огненный след'); },
+    emoji: '🔥',
+    colorStart: 0xff6b35,
+    colorEnd: 0xd90429,
+    get conditionText() { return i18n.translate('Рекорд 200 м в бесконечном режиме'); },
+    isUnlocked: () => getEndlessBest() >= 200,
+  },
+  {
+    id: 'rainbow',
+    get name() { return i18n.translate('Радуга'); },
+    emoji: '🌈',
+    colors: [0xff0080, 0xff8c00, 0xffff00, 0x00ff00, 0x00ffff, 0x4b0082],
+    get conditionText() { return i18n.translate('Рекорд 350 м в бесконечном режиме'); },
+    isUnlocked: () => getEndlessBest() >= 350,
+  },
+];
+
 export function getSkinById(id) {
   return SKINS.find((s) => s.id === id) || null;
+}
+
+export function getTrailById(id) {
+  return TRAILS.find((t) => t.id === id) || null;
 }
 
 function readLocalSettings() {
@@ -71,6 +111,17 @@ export function saveSelectedSkinId(id) {
   if (!getSkinById(id)) return;
   localStorage.setItem(SKIN_KEY, id);
   saveProgressToDesktop({ selectedSkin: id });
+}
+
+export function loadSelectedTrailId() {
+  const id = localStorage.getItem(TRAIL_KEY);
+  return getTrailById(id)?.id || 'none';
+}
+
+export function saveSelectedTrailId(id) {
+  if (!getTrailById(id)) return;
+  localStorage.setItem(TRAIL_KEY, id);
+  saveProgressToDesktop({ selectedTrail: id });
 }
 
 function getEndlessBest() {

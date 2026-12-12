@@ -16,6 +16,8 @@ wss.on('error', (err) => {
 const rooms = new Map();
 // WebSocket -> roomId
 const socketRoom = new Map();
+// WebSocket -> nickname
+const socketNick = new Map();
 
 function send(ws, msg) {
   if (ws.readyState === ws.OPEN) {
@@ -43,6 +45,7 @@ function leaveRoom(ws) {
   const roomId = socketRoom.get(ws);
   if (!roomId) return;
   socketRoom.delete(ws);
+  socketNick.delete(ws);
   const room = rooms.get(roomId);
   if (room) {
     room.delete(ws);
@@ -75,6 +78,8 @@ wss.on('connection', (ws) => {
         }
         rooms.set(roomId, new Set([ws]));
         socketRoom.set(ws, roomId);
+        const nick = String(msg.nickname || '').trim();
+        if (nick) socketNick.set(ws, nick);
         send(ws, { type: 'created', roomId });
         console.log(`[mp] room ${roomId} created`);
         break;
@@ -98,10 +103,29 @@ wss.on('connection', (ws) => {
         leaveRoom(ws);
         room.add(ws);
         socketRoom.set(ws, roomId);
+        const nick = String(msg.nickname || '').trim();
+        if (nick) socketNick.set(ws, nick);
         // Confirm entry to both players immediately.
         send(ws, { type: 'joined', roomId });
         broadcast(roomId, { type: 'peer_joined' }, ws);
         console.log(`[mp] ${roomId}: peer joined (${room.size}/${MAX_PLAYERS_PER_ROOM})`);
+        break;
+      }
+
+      case 'list_rooms': {
+        const list = [];
+        for (const [roomId, room] of rooms) {
+          if (room.size === 0) continue;
+          let hostName = '';
+          for (const peer of room) {
+            if (socketNick.has(peer)) {
+              hostName = socketNick.get(peer);
+              break;
+            }
+          }
+          list.push({ code: roomId, hostName, players: room.size, maxPlayers: MAX_PLAYERS_PER_ROOM });
+        }
+        send(ws, { type: 'rooms_list', rooms: list });
         break;
       }
 

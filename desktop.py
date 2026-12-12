@@ -110,6 +110,7 @@ ROOM_ID_RE = re.compile(r"^[A-Z0-9]{4}$")
 async def _mp_handler(ws):
     rooms = ws.mp_rooms
     socket_room = ws.mp_socket_room
+    nicknames = ws.mp_nicknames
 
     async def send(msg):
         try:
@@ -125,6 +126,7 @@ async def _mp_handler(ws):
 
     async def leave_room():
         room_id = socket_room.pop(ws, None)
+        nicknames.pop(ws, None)
         if not room_id:
             return
         peers = rooms.get(room_id)
@@ -164,6 +166,9 @@ async def _mp_handler(ws):
                     continue
                 rooms[room_id] = {ws}
                 socket_room[ws] = room_id
+                nick = str(msg.get("nickname") or "").strip()
+                if nick:
+                    nicknames[ws] = nick
                 await send({"type": "created", "roomId": room_id})
             elif mtype == "join":
                 room_id = str(msg.get("roomId") or "").strip().upper()
@@ -180,18 +185,43 @@ async def _mp_handler(ws):
                 await leave_room()
                 peers.add(ws)
                 socket_room[ws] = room_id
+                nick = str(msg.get("nickname") or "").strip()
+                if nick:
+                    nicknames[ws] = nick
                 await send({"type": "joined", "roomId": room_id})
                 for peer in list(peers):
                     if peer is not ws:
                         await send_to(peer, {"type": "peer_joined"})
+            elif mtype == "list_rooms":
+                result = []
+                for code, peers in rooms.items():
+                    if not peers:
+                        continue
+                    host_name = "Host"
+                    first_peer = next(iter(peers))
+                    nick = nicknames.get(first_peer)
+                    if isinstance(nick, str) and nick.strip():
+                        host_name = nick.strip()
+                    result.append({
+                        "code": code,
+                        "hostName": host_name,
+                        "players": len(peers),
+                        "maxPlayers": MAX_PLAYERS_PER_ROOM,
+                    })
+                await send({"type": "rooms_list", "rooms": result})
             elif mtype == "state":
                 await broadcast({"type": "state", "state": msg.get("state")})
             else:
                 await broadcast(msg)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"WS handler error: {e}", flush=True)
+        import traceback
+        traceback.print_exc()
     finally:
-        await leave_room()
+        try:
+            await leave_room()
+        except Exception:
+            pass
 
 
 SERVER_ERROR_LOG = os.path.join(APP_DIR, "server_error.log")
@@ -206,14 +236,16 @@ def _log_server_error(text):
         pass
 
 
-def _run_mp_server():
+async def _run_mp_server():
     rooms = {}
     socket_room = {}
+    nicknames = {}
 
     async def handler(websocket):
         try:
             websocket.mp_rooms = rooms
             websocket.mp_socket_room = socket_room
+            websocket.mp_nicknames = nicknames
             await _mp_handler(websocket)
         except Exception as e:
             print("Ошибка обработки WebSocket-клиента:", e, flush=True)
@@ -221,17 +253,22 @@ def _run_mp_server():
 
     async def main():
         try:
-            async with websockets.serve(handler, "127.0.0.1", MP_PORT) as server:
+            async with websockets.serve(handler, "0.0.0.0", MP_PORT) as server:
                 host, port = server.sockets[0].getsockname()[:2]
                 print(f"[MP] WebSocket-сервер запущен на {host}:{port}", flush=True)
                 print("WS SERVER STARTED ON 8080", flush=True)
                 await asyncio.Future()
+        except OSError as e:
+            if getattr(e, "errno", None) == 10048:
+                print("WebSocket port 8080 already in use, connecting to existing server.", flush=True)
+                return
+            raise
         except Exception as e:
             print("Ошибка запуска WebSocket-сервера:", e, flush=True)
             traceback.print_exc()
 
     try:
-        asyncio.run(main())
+        await main()
     except Exception as e:
         print("Критическая ошибка WebSocket-сервера:", e, flush=True)
         traceback.print_exc()
@@ -242,7 +279,28 @@ def start_mp_server_thread():
     if websockets is None:
         _log_server_error("Пакет websockets не установлен (ImportError)")
         return
-    threading.Thread(target=_run_mp_server, name="MPWebSocketServer", daemon=True).start()
+
+    def run_async_server():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(_run_mp_server())
+        finally:
+            try:
+                pending = asyncio.all_tasks(loop)
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            except Exception:
+                pass
+            finally:
+                try:
+                    loop.close()
+                except Exception:
+                    pass
+
+    threading.Thread(target=run_async_server, name="MPWebSocketServer", daemon=True).start()
 
 
 def create_http_server():

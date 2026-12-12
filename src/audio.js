@@ -29,6 +29,7 @@ export class GameAudio {
     this._musicBoostUntil = 0;
     this._menuPause = false;
     this.gameOverScreen = false;
+    this.menuMode = false;
 
     const unlock = () => {
       if (this.unlocked) return;
@@ -78,6 +79,17 @@ export class GameAudio {
     if (!this.unlocked) return;
     if (this.musicEnabled && !this.bgmPlaying && !this._menuPause) this.startMusic();
     else if (!this.musicEnabled) this.stopMusic(true);
+  }
+
+  setMenuMode(on) {
+    this.menuMode = !!on;
+    if (!this.unlocked) return;
+    if (this.menuMode && this.musicEnabled) {
+      this._menuPause = false;
+      if (!this.bgmPlaying) this.startMusic();
+    } else if (!this.menuMode && !this.gameOverScreen && this.musicEnabled && !this.bgmPlaying) {
+      this.startMusic();
+    }
   }
 
   startMusic() {

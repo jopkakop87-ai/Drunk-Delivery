@@ -1,20 +1,24 @@
+import './style.css';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { createWorld } from './physics.js';
 import { buildLevel, EndlessRoad, LEVELS, ROAD_LENGTH, ConfettiBurst } from './level.js';
 import { Courier } from './character.js';
-import { PizzaStack } from './pizza.js';
+import { PizzaStack, WatermelonStack } from './pizza.js';
 import { Obstacles } from './obstacles.js';
 import { CityDecor } from './city.js';
 import { EnergyPickups } from './energy.js';
 import { Pigeons } from './pigeons.js';
+import { WeatherSystem } from './weather.js';
 import { Input } from './input.js';
 import { FollowCamera } from './camera.js';
 import { UI } from './ui.js';
 import { GameAudio } from './audio.js';
 import { Multiplayer } from './multiplayer.js';
+import { HotPotatoMode } from './hotpotato.js';
 import { i18n } from './i18n.js';
-import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById } from './skins.js';
+import { MainMenu } from './menu.js';
+import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById, loadSelectedTrailId, getTrailById } from './skins.js';
 
 if (i18n.lang === 'en') {
   document.documentElement.lang = 'en';
@@ -29,10 +33,93 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
+const trailParticles = [];
+let lastTrailSpawn = 0;
+const TRAIL_SPAWN_INTERVAL = 0.05;
+
+function spawnTrailParticle(trailId) {
+  if (!courier || !courier.physicsBody) return;
+  const p = courier.physicsBody.position;
+  const v = courier.physicsBody.velocity;
+
+  if (Math.hypot(v.x, v.z) < 1.0 || p.y >= 1.5) return;
+
+  const trail = getTrailById(trailId);
+  if (!trail || trail.id === 'none') return;
+
+  let color = 0xffffff;
+  let opacity = 0.6;
+  const size = 0.18;
+
+  if (trail.id === 'dust') {
+    color = trail.color;
+    opacity = 0.4;
+  } else if (trail.id === 'fire') {
+    color = Math.random() > 0.5 ? trail.colorStart : trail.colorEnd;
+    opacity = 0.7;
+  } else if (trail.id === 'rainbow') {
+    const colorsArr = trail.colors || [0xffffff];
+    color = colorsArr[Math.floor(Math.random() * colorsArr.length)];
+    opacity = 0.8;
+  }
+
+  const geometry = new THREE.SphereGeometry(size, 8, 8);
+  const material = new THREE.MeshBasicMaterial({ 
+    color, 
+    transparent: true, 
+    opacity 
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  
+  const moveLen = Math.hypot(v.x, v.z) || 1;
+  const behindX = -v.x / moveLen * 0.3;
+  const behindZ = -v.z / moveLen * 0.3;
+  mesh.position.set(
+    p.x + behindX + (Math.random() - 0.5) * 0.2,
+    p.y + 0.25,
+    p.z + behindZ + (Math.random() - 0.5) * 0.2
+  );
+
+  scene.add(mesh);
+
+  trailParticles.push({
+    mesh,
+    birthTime: performance.now(),
+    lifetime: 500,
+    velocityY: trail.id === 'fire' ? -0.5 : 0,
+    fadeSpeed: opacity / 500,
+  });
+}
+
+function updateTrailParticles() {
+  const now = performance.now();
+  
+  for (let i = trailParticles.length - 1; i >= 0; i--) {
+    const particle = trailParticles[i];
+    const age = now - particle.birthTime;
+    
+    if (age > particle.lifetime) {
+      scene.remove(particle.mesh);
+      particle.mesh.geometry.dispose();
+      particle.mesh.material.dispose();
+      trailParticles.splice(i, 1);
+      continue;
+    }
+
+    const progress = age / particle.lifetime;
+    particle.mesh.position.y += particle.velocityY * (1 / 60);
+    
+    if (particle.mesh.material.opacity > 0) {
+      particle.mesh.material.opacity *= 0.95;
+    }
+  }
+}
+
 const { world, groundMat } = createWorld();
 const input = new Input();
 const audio = new GameAudio();
 let courier, pizzaStack, obstacles, levelBuild, decor, energy, pigeons, cam;
+let weather = null;
 let gameOver = false;
 let startTime = performance.now();
 let currentLevelIndex = 0;
@@ -40,6 +127,10 @@ let bananaCooldown = 0;
 let trampolineCooldown = 0;
 let manholeCooldown = 0;
 let dogCooldown = 0;
+let tumbleweedCooldown = 0;
+let skateTime = 0;
+let magnetTime = 0;
+let skateMesh = null;
 let wasAirborne = false;
 let stepPhase = 0;
 let finishedFlag = false;
@@ -54,6 +145,39 @@ const SHOVE_COOLDOWN = 1.5;
 let shoveCooldown = 0;
 let dashLeanTime = 0;
 let endlessBest = loadBest();
+
+// Hot Potato state
+let hotPotatoActive = false;
+let hotPotatoBombHolder = null; // 'local' or 'remote'
+let hotPotatoTimer = 15.0;
+let bombMesh = null;
+let hotPotato = null;
+
+function startHotPotato(holder) {
+  if (!holder || !courier) return;
+  
+  if (!hotPotato) {
+    hotPotato = new HotPotatoMode(scene, audio);
+  }
+  
+  const playerMesh = courier.bodyMesh;
+  hotPotato.attachTo(playerMesh);
+  
+  for (const box of pizzaStack.boxes) {
+    if (box.alive && box.mesh) {
+      box.mesh.visible = false;
+    }
+  }
+  
+  for (const remote of multiplayer.remotes.values()) {
+    if (remote.group && remote.nameSprite) {
+      remote.model.bodyMesh.add(remote.nameSprite);
+    }
+  }
+  
+  hotPotato.start(holder);
+  ui.showHotPotatoButton(false);
+}
 
 function loadBest() {
   const v = parseFloat(localStorage.getItem(ENDLESS_BEST_KEY));
@@ -135,47 +259,30 @@ const ui = new UI({
   },
   audio,
   cam: null,
+  onHotPotatoStart: () => {
+    const holder = multiplayer.sendHotPotatoStart();
+    if (holder) startHotPotato(holder);
+  },
+  onMainMenu: () => openMainMenu(),
 });
-
-const mpPanel = {
-  createBtn: document.getElementById('btn-mp-create'),
-  copyBtn: document.getElementById('btn-mp-copy'),
-  joinRow: document.getElementById('mp-join-row'),
-  codeRow: document.getElementById('mp-code-row'),
-  codeInput: document.getElementById('mp-code-input'),
-  joinBtn: document.getElementById('btn-mp-join'),
-  status: document.getElementById('mp-status'),
-};
-
-function setMpStatus(text) {
-  mpPanel.status.textContent = text;
-  mpPanel.status.classList.toggle('hidden', !text);
-}
 
 const multiplayer = new Multiplayer({
   onPeerConnected: () => {
-    mpPanel.createBtn.classList.add('hidden');
-    mpPanel.joinRow.classList.add('hidden');
-    mpPanel.codeRow.classList.add('hidden');
+    ui.showHotPotatoButton(true);
   },
   onStatus: (text) => {
-    setMpStatus(text);
-    if (multiplayer.connected) return;
-    const inRoom = !!multiplayer.roomCode && multiplayer.role !== 'offline';
-    mpPanel.createBtn.classList.toggle('hidden', inRoom);
-    mpPanel.joinRow.classList.toggle('hidden', inRoom);
-    mpPanel.codeRow.classList.toggle('hidden', !inRoom || !multiplayer.roomCode);
-    if (mpPanel.copyBtn && multiplayer.roomCode) {
-      mpPanel.copyBtn.textContent = `📋 ${multiplayer.roomCode}`;
-    }
+    if (!text) return;
+    ui.flashBuff(i18n.translate(text));
+  },
+  onPeerLeft: () => {
+    ui.showHotPotatoButton(false);
+  },
+  onCreatedOrJoined: () => {
+    showGameUi();
+    startLevel(0);
   },
   onError: (msg) => {
-    setMpStatus(msg);
-    setTimeout(() => {
-      if (!multiplayer.connected && !multiplayer.roomCode) {
-        setMpStatus('');
-      }
-    }, 3000);
+    ui.flashBuff(i18n.translate(msg));
   },
   onPeerLevelChange: (levelNumber) => {
     const idx = levelNumber - 1;
@@ -185,6 +292,15 @@ const multiplayer = new Multiplayer({
   },
   onShove: (dirX, dirZ) => {
     applyIncomingShove(dirX, dirZ);
+  },
+  onHotPotatoStart: (holder) => {
+    if (holder) startHotPotato(holder);
+    else if (hotPotato) hotPotato.stop?.();
+  },
+  onHotPotatoTransfer: (newHolder) => {
+    if (hotPotato && hotPotato.active) {
+      hotPotato.transfer(newHolder);
+    }
   },
 });
 
@@ -217,30 +333,56 @@ function applyIncomingShove(dirX, dirZ) {
   audioShove();
 }
 
-mpPanel.createBtn.addEventListener('click', () => {
-  const code = multiplayer.createRoom(scene);
-  mpPanel.codeRow.classList.remove('hidden');
-  mpPanel.copyBtn.textContent = `📋 ${code}`;
-  mpPanel.joinRow.classList.add('hidden');
+const mainMenu = new MainMenu({
+  audio,
+  onStartSingleplayer: () => { multiplayer.disconnect?.(); showGameUi(); startLevel(0); },
+  onStartEndless: () => { multiplayer.disconnect?.(); showGameUi(); startEndless(); },
+  onMultiplayer: () => {
+    ui.openMultiplayerLobby({
+      multiplayer,
+      onCreateRoom: () => {
+        if (multiplayer.role !== 'host') {
+          startMultiplayerGame('host');
+        }
+      },
+      onJoinRoom: (code) => {
+        if (multiplayer.joinRoom(code, scene)) {
+          multiplayer.setNickname(ui.getNickname());
+          showGameUi();
+        }
+      },
+      onBack: () => openMainMenu(),
+    });
+  },
+  onSettings: () => {
+    ui.openSettings(audio, cam);
+  },
 });
 
-mpPanel.copyBtn.addEventListener('click', () => {
-  const code = multiplayer.roomCode;
-  if (!code) return;
-  navigator.clipboard.writeText(code).then(
-    () => { mpPanel.copyBtn.textContent = `✅ ${code}`; },
-    () => {}
-  );
-});
+function showGameUi() {
+  const hud = document.getElementById('hud');
+  if (hud) hud.style.display = '';
+  const hint = document.getElementById('hint');
+  if (hint) hint.style.display = '';
+}
 
-mpPanel.joinBtn.addEventListener('click', () => {
-  multiplayer.joinRoom(mpPanel.codeInput.value, scene);
-});
+function startMultiplayerGame(role) {
+  showGameUi();
+  multiplayer.setNickname(ui.getNickname());
+  if (role === 'host' && !multiplayer.roomCode) {
+    multiplayer.createRoom(scene);
+  }
+}
 
-mpPanel.codeInput.addEventListener('keydown', (e) => {
-  e.stopPropagation();
-  if (e.key === 'Enter') mpPanel.joinBtn.click();
-});
+function openMainMenu() {
+  multiplayer.disconnect?.();
+  clearLevel();
+  courier = null;
+  pizzaStack = null;
+  gameOver = false;
+  ui.showHotPotatoButton?.(false);
+  mainMenu.open();
+}
 
 function setup() {
   cam = new FollowCamera(camera, renderer.domElement);
@@ -276,13 +418,24 @@ function startEndless() {
   finishStart(theme, true);
 }
 
+const CARGO_TYPES = ['pizza', 'watermelon'];
+
+function pickCargoType(level, endless) {
+  if (level.cargoType) return level.cargoType;
+  if (!endless) return 'pizza';
+  return CARGO_TYPES[Math.floor(Math.random() * CARGO_TYPES.length)];
+}
+
 function finishStart(level, endless) {
   courier = new Courier(scene, world);
   applySkinToModel(courier, loadSelectedSkinId());
   const spawnX = multiplayer.role === 'guest' ? 1.5 : -1.5;
   courier.physicsBody.position.x = spawnX;
   multiplayer.setLocalCourier(courier);
-  pizzaStack = new PizzaStack(scene, world, courier, (remaining) => {
+
+  const cargoType = pickCargoType(level, endless);
+  const CargoClass = cargoType === 'watermelon' ? WatermelonStack : PizzaStack;
+  pizzaStack = new CargoClass(scene, world, courier, (remaining) => {
     audio.pizzaThud();
     ui.setPizzas(remaining);
     if (remaining === 0 && !gameOver) {
@@ -297,6 +450,12 @@ function finishStart(level, endless) {
   energy = new EnergyPickups(scene, ROAD_LENGTH, level.barrelSpeed, worldSeed + `-energy`);
   pigeons = new Pigeons(scene, ROAD_LENGTH, level);
 
+  if (!weather) {
+    weather = new WeatherSystem(scene, courier.group);
+  } else {
+    weather.reset();
+  }
+
   gameOver = false;
   audio.setGameOverScreen(false);
   startTime = performance.now();
@@ -304,6 +463,10 @@ function finishStart(level, endless) {
   trampolineCooldown = 0;
   manholeCooldown = 0;
   dogCooldown = 0;
+  tumbleweedCooldown = 0;
+  skateTime = 0;
+  magnetTime = 0;
+  removeSkateMesh();
   wasAirborne = false;
   finishedFlag = false;
   finishTimeSec = 0;
@@ -313,17 +476,55 @@ function finishStart(level, endless) {
   ui.setPizzas(pizzaStack.remaining);
 }
 
+function removeSkateMesh() {
+  if (!skateMesh) return;
+  skateMesh.traverse((obj) => {
+    obj.geometry?.dispose();
+    if (obj.material) obj.material.dispose();
+  });
+  scene.remove(skateMesh);
+  skateMesh = null;
+}
+
+function buildSkateMesh() {
+  const group = new THREE.Group();
+  const deck = new THREE.Mesh(
+    new THREE.BoxGeometry(0.55, 0.07, 1.5),
+    new THREE.MeshLambertMaterial({ color: 0xff7043 })
+  );
+  deck.castShadow = true;
+  group.add(deck);
+  const grip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.48, 0.02, 1.35),
+    new THREE.MeshLambertMaterial({ color: 0x263238 })
+  );
+  grip.position.y = 0.045;
+  group.add(grip);
+  const wheelGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.08, 8);
+  const wheelMat = new THREE.MeshLambertMaterial({ color: 0xfdd835 });
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(sx * 0.22, -0.08, sz * 0.5);
+      group.add(wheel);
+    }
+  }
+  return group;
+}
+
 function clearLevel() {
   if (confetti) { confetti.dispose(); confetti = null; }
   slowMoTime = 0;
   pendingLose = false;
   if (!courier) return;
-  pizzaStack.dispose();
-  obstacles.dispose();
-  decor.dispose();
-  energy.dispose();
-  pigeons.dispose();
-  levelBuild.dispose();
+  if (pizzaStack) { pizzaStack.dispose(); pizzaStack = null; }
+  if (obstacles) { obstacles.dispose(); obstacles = null; }
+  if (decor) { decor.dispose(); decor = null; }
+  if (energy) { energy.dispose(); energy = null; }
+  if (pigeons) { pigeons.dispose(); pigeons = null; }
+  removeSkateMesh();
+  if (levelBuild) { levelBuild.dispose(); levelBuild = null; }
   if (endlessRoad) { endlessRoad.dispose(); endlessRoad = null; }
   scene.remove(courier.group);
   world.removeBody(courier.physicsBody);
@@ -367,6 +568,20 @@ function checkGrounded() {
 
 const clock = new THREE.Clock();
 
+let menuSceneReady = false;
+
+async function initMenuScene() {
+  if (menuSceneReady) return;
+  menuSceneReady = true;
+
+  const theme = LEVELS[0];
+  levelBuild = buildLevel(scene, world, groundMat, theme);
+  decor = new CityDecor(scene, { ...theme, roadLength: ROAD_LENGTH, fenceX: theme.roadWidth / 2 + 4.5 });
+
+  camera.position.set(0, 8, -15);
+  camera.lookAt(0, 0, -ROAD_LENGTH);
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const rawDt = Math.min(clock.getDelta(), 1 / 30);
@@ -378,8 +593,14 @@ function animate() {
       endGame(false);
     }
   }
-  const dt = rawDt * (slowMoTime > 0 ? 0.3 : 1);
+    const dt = rawDt * (slowMoTime > 0 ? 0.3 : 1);
   const time = clock.elapsedTime;
+
+  if (!courier) {
+    multiplayer.update(dt, scene);
+    renderer.render(scene, camera);
+    return;
+  }
 
   if (!gameOver) {
     courier.setGrounded(checkGrounded());
@@ -415,6 +636,16 @@ function animate() {
         if (distSq <= 4.0 * 4.0) {
           console.log('[shove] отправлен:', dirX.toFixed(2), dirZ.toFixed(2), 'дистанция до друга:', Math.sqrt(distSq).toFixed(2));
           multiplayer.sendShove(dirX, dirZ);
+          
+          if (hotPotato && hotPotato.active && hotPotato.bombHolder === 'local') {
+            multiplayer.sendHotPotatoTransfer(true);
+            hotPotato.transfer('remote');
+            
+            if (remote.model) {
+              hotPotato.attachTo(null, remote.model.bodyMesh);
+            }
+          }
+          
           break;
         }
       }
@@ -422,10 +653,34 @@ function animate() {
 
     courier.update(dt, input, cam.yaw);
 
+    const MAX_HORIZONTAL_SPEED = 22;
+
+    if (skateTime > 0) {
+      const baseSpeed = courier.energyTime > 0 ? 9 : 5.5;
+      const moveSpeed = baseSpeed * 1.45;
+      const v = courier.physicsBody.velocity;
+      const hv = Math.hypot(v.x, v.z);
+      if (hv > 0.001 && hv < moveSpeed) {
+        const k = Math.min(moveSpeed / hv, MAX_HORIZONTAL_SPEED / hv);
+        v.x *= k;
+        v.z *= k;
+      }
+    }
+
     world.step(1 / 60, dt, 3);
 
+    if (courier.physicsBody.velocity.y > 14) courier.physicsBody.velocity.y = 14;
+
+    {
+      const v = courier.physicsBody.velocity;
+      if (v.x > MAX_HORIZONTAL_SPEED) v.x = MAX_HORIZONTAL_SPEED;
+      else if (v.x < -MAX_HORIZONTAL_SPEED) v.x = -MAX_HORIZONTAL_SPEED;
+      if (v.z > MAX_HORIZONTAL_SPEED) v.z = MAX_HORIZONTAL_SPEED;
+      else if (v.z < -MAX_HORIZONTAL_SPEED) v.z = -MAX_HORIZONTAL_SPEED;
+    }
+
     bananaCooldown -= dt;
-    if (bananaCooldown <= 0 && courier.grounded && obstacles.checkBanana(courier.position)) {
+    if (skateTime <= 0 && bananaCooldown <= 0 && courier.grounded && obstacles.checkBanana(courier.position)) {
       const a = Math.random() * Math.PI * 2;
       courier.kick(Math.cos(a), 1.4, Math.sin(a));
       bananaCooldown = 1;
@@ -445,7 +700,7 @@ function animate() {
     }
 
     manholeCooldown -= dt;
-    if (manholeCooldown <= 0 && courier.grounded && obstacles.checkManhole(courier.position)) {
+    if (skateTime <= 0 && manholeCooldown <= 0 && courier.grounded && obstacles.checkManhole(courier.position)) {
       manholeCooldown = 2;
       courier.physicsBody.velocity.y = -6;
       courier.applyKnockback(0, 0, 0, 0.5);
@@ -476,6 +731,16 @@ function animate() {
       }
     }
 
+    tumbleweedCooldown -= dt;
+    const hitTw = obstacles.checkTumbleweedHit(courier.position);
+    if (hitTw && tumbleweedCooldown <= 0) {
+      tumbleweedCooldown = 1.2;
+      const side = courier.physicsBody.position.x >= hitTw.body.position.x ? 1 : -1;
+      courier.applyKnockback(side * 6, 3, 4, 0.5);
+      cam.shake(0.5, 0.35);
+      audio.noise(0.2, { filterType: 'lowpass', freq: 500, slideTo: 150, volume: 0.22 });
+    }
+
     if (wasAirborne && courier.grounded) {
       wasAirborne = false;
       cam.shake(0.25, 0.2);
@@ -486,12 +751,58 @@ function animate() {
       }
     }
 
-    if (energy.check(courier.physicsBody.position)) {
+    const picked = energy.check(courier.physicsBody.position);
+    if (picked === 'skateboard') {
+      skateTime = 6;
+      audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
+      ui.flashBuff('🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд');
+    } else if (picked === 'magnet') {
+      magnetTime = 8;
+      audio.tone(330, 0.25, { type: 'triangle', slideTo: 660, volume: 0.18 });
+      ui.flashBuff('🧲 МАГНИТ БАЛАНСА! Груз стабилен, 8 секунд');
+    } else if (picked === 'energy') {
       courier.activateEnergy(5);
       audio.energyPickup();
       audio.boostMusic(6);
       ui.flashBuff('⚡ ЭНЕРГЕТИКА! x2 шатание, 5 секунд');
     }
+
+    const powerUpType = obstacles.checkPickup(courier.physicsBody.position);
+    if (powerUpType === 'skateboard') {
+      skateTime = 6;
+      audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
+      ui.flashBuff('🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд');
+    } else if (powerUpType === 'magnet') {
+      magnetTime = 8;
+      audio.tone(330, 0.25, { type: 'triangle', slideTo: 660, volume: 0.18 });
+      ui.flashBuff('🧲 МАГНИТ БАЛАНСА! Груз стабилен, 8 секунд');
+    }
+
+    if (skateTime > 0) {
+      skateTime -= dt;
+      if (!skateMesh) { skateMesh = buildSkateMesh(); scene.add(skateMesh); }
+      const bp = courier.physicsBody.position;
+      skateMesh.position.set(bp.x, Math.max(0.12, bp.y - 0.95), bp.z);
+      skateMesh.rotation.y = courier.facingYaw ?? 0;
+      if (skateTime <= 0) { skateTime = 0; removeSkateMesh(); }
+    }
+
+    if (magnetTime > 0) {
+      magnetTime -= dt;
+      const cp = courier.physicsBody.position;
+      for (const box of pizzaStack.boxes) {
+        if (!box.alive || !box.body || !box.body.mass) continue;
+        box.body.velocity.x *= 0.82;
+        box.body.velocity.z *= 0.82;
+        box.body.angularVelocity.scale(0.8, box.body.angularVelocity);
+        const dx = cp.x - box.body.position.x;
+        const dz = cp.z - box.body.position.z;
+        box.body.velocity.x += dx * 4 * dt;
+        box.body.velocity.z += dz * 4 * dt;
+      }
+    }
+
+    ui.updatePowerUps(skateTime, magnetTime);
 
     for (const box of pigeons.checkHits(pizzaStack.boxes)) {
       if (!box.alive) continue;
@@ -508,14 +819,27 @@ function animate() {
         stepPhase = 0;
         audio.step();
       }
+
+      const now = performance.now();
+      if (now - lastTrailSpawn > TRAIL_SPAWN_INTERVAL * 1000) {
+        spawnTrailParticle(loadSelectedTrailId());
+        lastTrailSpawn = now;
+      }
     }
+
+    updateTrailParticles();
 
     pizzaStack.update();
     obstacles.setPlayerPos(courier.physicsBody.position);
+    obstacles.setSkateboard(skateTime > 0);
     obstacles.update(dt);
     if (endlessMode) {
       endlessRoad.ensureAhead(courier.position.z);
       obstacles.ensureAhead(courier.position.z, endlessRoad);
+      const meters = Math.max(0, -courier.position.z);
+      weather.update(dt, meters, true);
+    } else {
+      weather.reset();
     }
     decor.update(dt, courier.physicsBody.position);
     energy.update(dt);
@@ -529,10 +853,82 @@ function animate() {
     } else if (!level.bridge && courier.position.y < -6) {
       endGame(false);
     } else if (courier.position.z < -ROAD_LENGTH) {
-      confetti = new ConfettiBurst(scene, new THREE.Vector3(courier.position.x, 2.5, -ROAD_LENGTH), 50 + Math.floor(Math.random() * 31));
-      endGame(true);
+      if (pizzaStack.remaining > 0) {
+        confetti = new ConfettiBurst(scene, new THREE.Vector3(courier.position.x, 2.5, -ROAD_LENGTH), 50 + Math.floor(Math.random() * 31));
+        endGame(true);
+      } else {
+        endGame(false);
+      }
     } else if (!level.bridge && -courier.position.z > ROAD_LENGTH - 60) {
       audio.boostMusic(0.5);
+    }
+
+    if (hotPotato && hotPotato.active) {
+      const localPos = new THREE.Vector3(courier.physicsBody.position.x, courier.physicsBody.position.y, courier.physicsBody.position.z);
+      let remotePos = null;
+      for (const remote of multiplayer.remotes.values()) {
+        if (remote.group && remote.group.visible) {
+          remotePos = remote.group.position.clone();
+          break;
+        }
+      }
+      
+      hotPotato.update(dt, localPos, remotePos);
+      ui.updateHotPotatoTimer(hotPotato.getRemaining());
+
+      const distToRemote = remotePos ? Math.hypot(
+        courier.physicsBody.position.x - remotePos.x,
+        courier.physicsBody.position.z - remotePos.z
+      ) : Infinity;
+
+      if (distToRemote < 2.0 && hotPotato.bombHolder === 'local') {
+        multiplayer.sendHotPotatoTransfer(true);
+        hotPotato.transfer('remote');
+        
+        const remoteForBomb = [...multiplayer.remotes.values()].find(r => r.group && r.group.visible);
+        if (remoteForBomb && remoteForBomb.model) {
+          hotPotato.attachTo(null, remoteForBomb.model.bodyMesh);
+        }
+      }
+
+      if (hotPotato.hasWinner()) {
+        const winner = hotPotato.getWinner();
+        cam.shake(1.2, 0.8);
+        
+        if (winner === 'local') {
+          ui.flashBuff(i18n.translate('Победил в раунде!'));
+        } else {
+          ui.flashBuff(i18n.translate('Взрыв! Ты проиграл 💥'));
+        }
+        
+        setTimeout(() => {
+          if (hotPotato) hotPotato.stop();
+          
+          for (const box of pizzaStack.boxes) {
+            if (box.alive && box.mesh) {
+              box.mesh.visible = true;
+            }
+          }
+          
+          ui.showHotPotatoButton(true);
+          ui.updateHotPotatoTimer(0);
+        }, 2000);
+      }
+    }
+
+    if (hotPotato && hotPotato.active && hotPotato.bombHolder === 'local' && !gameOver) {
+      const v = courier.physicsBody.velocity;
+      const hv = Math.hypot(v.x, v.z);
+      if (hv > 0.5) {
+        const baseSpeed = courier.energyTime > 0 ? 9 : 5.5;
+        const targetSpeed = baseSpeed * 1.15;
+        
+        if (targetSpeed > hv && hv < MAX_HORIZONTAL_SPEED) {
+          const factor = Math.min(targetSpeed / hv, MAX_HORIZONTAL_SPEED / hv);
+          v.x *= factor;
+          v.z *= factor;
+        }
+      }
     }
   }
 
@@ -576,9 +972,29 @@ window.addEventListener('resize', () => {
 });
 
 setup();
-startLevel(0);
-animate();
 
-if (i18n.lang === 'en') {
-  i18n.applyAll(document.body);
+function ensureGameUiHidden() {
+  const hud = document.getElementById('hud');
+  if (hud) hud.style.setProperty('display', 'none', 'important');
+
+  const mpPanelEl = document.getElementById('mp-panel');
+  if (mpPanelEl) mpPanelEl.style.setProperty('display', 'none', 'important');
+
+  const hint = document.getElementById('hint');
+  if (hint) hint.style.setProperty('display', 'none', 'important');
+}
+
+function boot() {
+  ensureGameUiHidden();
+  initMenuScene().then(() => {
+    mainMenu.open();
+    animate();
+    if (i18n.lang === 'en') i18n.applyAll(document.body);
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot, { once: true });
+} else {
+  boot();
 }

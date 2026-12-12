@@ -41,6 +41,9 @@ export class Obstacles {
     this.trampolines = [];
     this.manholes = [];
     this.dogs = [];
+    this.powerUps = [];
+    this.tumbleweeds = [];
+    this.hasSkateboard = false;
 
     const roadWidth = config.roadWidth;
     if (config.ice) {
@@ -54,8 +57,10 @@ export class Obstacles {
     this.buildBananas(roadWidth);
     if (!config.bridge && !config.highway) this.buildBenches(world, roadWidth);
     this.buildBarrels(world, roadWidth);
+    this.buildPowerUps(roadWidth);
     if (config.specials) this.buildSpecials(roadWidth);
     if (config.highway) this.buildCars(world, roadWidth);
+    if (config.desert) this.buildTumbleweeds(world, roadWidth);
 
     this._windTime = 0;
     this._windPhase = this.rng() * Math.PI * 2;
@@ -236,6 +241,82 @@ export class Obstacles {
     b.body.quaternion.setFromEuler(0, 0, Math.PI / 2);
   }
 
+  buildTumbleweeds(world, roadWidth) {
+    const colors = [0x8d6e3f, 0xa1793f, 0x7a5c30];
+    for (let i = 0; i < 4; i++) {
+      const r = 0.5 + this.rng() * 0.25;
+      const mesh = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(r, 1),
+        new THREE.MeshLambertMaterial({ color: colors[i % colors.length], flatShading: true })
+      );
+      mesh.castShadow = true;
+      this.root.add(mesh);
+
+      const body = new CANNON.Body({
+        mass: 2.5,
+        shape: new CANNON.Sphere(r * 0.9),
+        linearDamping: 0.01,
+        angularDamping: 0.1,
+      });
+      world.addBody(body);
+      this.bodies.push(body);
+
+      const tw = { mesh, body, r };
+      this.resetTumbleweed(tw);
+      this.tumbleweeds.push(tw);
+    }
+  }
+
+  resetTumbleweed(tw) {
+    const fromLeft = this.rng() < 0.5;
+    const dir = fromLeft ? 1 : -1;
+    tw.body.position.set(
+      dir * (this.config.roadWidth / 2 + 4),
+      0.6,
+      -20 - this.rng() * 90
+    );
+    tw.speed = 4 + this.rng() * 3;
+    tw.dir = dir;
+    tw.body.velocity.set(dir * tw.speed, 1 + this.rng() * 2, (this.rng() - 0.5) * 2);
+    tw.bounceTimer = 0.6 + this.rng() * 1.4;
+  }
+
+  updateTumbleweeds(dt) {
+    for (const tw of this.tumbleweeds) {
+      const p = tw.body.position;
+      if (p.y <= tw.r + 0.25 && Math.abs(p.y - tw.r) < 0.3) {
+        tw.bounceTimer -= dt;
+        if (tw.bounceTimer <= 0) {
+          tw.bounceTimer = 0.6 + this.rng() * 1.4;
+          tw.body.velocity.y = 2.5 + this.rng() * 2.5;
+        }
+      }
+      const vx = Math.sign(tw.dir) * tw.speed;
+      if (Math.abs(p.x) > this.config.roadWidth / 2 + 6 || p.z > 10 || p.y < -5) {
+        this.resetTumbleweed(tw);
+        continue;
+      }
+      const hSpeed = Math.hypot(tw.body.velocity.x, tw.body.velocity.z);
+      if (hSpeed < tw.speed * 0.6) {
+        tw.body.velocity.x += (vx - tw.body.velocity.x) * Math.min(1, dt * 2);
+        tw.body.velocity.z *= 0.95;
+      }
+      tw.mesh.position.set(p.x, p.y, p.z);
+      tw.mesh.quaternion.copy(tw.body.quaternion);
+    }
+  }
+
+  checkTumbleweedHit(pos) {
+    for (const tw of this.tumbleweeds) {
+      const dx = pos.x - tw.body.position.x;
+      const dz = pos.z - tw.body.position.z;
+      const dy = pos.y + 0.9 - tw.body.position.y;
+      const reach = tw.r + 1.0;
+      if (dx * dx + dz * dz < reach * reach && Math.abs(dy) < 1.5) return tw;
+    }
+    return null;
+  }
+
   buildSpecials(roadWidth) {
     this.buildTrampolines(roadWidth);
     this.buildManholes(roadWidth);
@@ -313,12 +394,95 @@ export class Obstacles {
   }
 
   checkManhole(pos) {
+    if (this.hasSkateboard) return false;
     for (const m of this.manholes) {
       const dx = pos.x - m.x;
       const dz = pos.z - m.z;
       if (dx * dx + dz * dz < 0.85 * 0.85 && pos.y < 1.0) return true;
     }
     return false;
+  }
+
+  buildPowerUps(roadWidth) {
+    const deckGeo = new THREE.BoxGeometry(0.55, 0.07, 1.5);
+    const gripGeo = new THREE.BoxGeometry(0.48, 0.02, 1.35);
+    const wheelPUGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.08, 8);
+    const deckMat = new THREE.MeshLambertMaterial({ color: 0xff7043 });
+    const gripMat = new THREE.MeshLambertMaterial({ color: 0x263238 });
+    const wheelPuMat = new THREE.MeshLambertMaterial({ color: 0xfdd835 });
+
+    const horseshoeGeo = new THREE.TorusGeometry(0.42, 0.15, 10, 20, Math.PI);
+    const legGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.35, 10);
+    const tipGeo = new THREE.BoxGeometry(0.3, 0.14, 0.3);
+    const shoeMat = new THREE.MeshLambertMaterial({ color: 0xe53935 });
+    const legBlueMat = new THREE.MeshLambertMaterial({ color: 0x1e88e5 });
+
+    for (let i = 0; i < 6; i++) {
+      const type = i % 2 === 0 ? 'skateboard' : 'magnet';
+      const x = (this.rng() - 0.5) * roadWidth * 0.6;
+      const z = -30 - i * (14 + this.rng() * 8);
+
+      const group = new THREE.Group();
+      if (type === 'skateboard') {
+        const deck = new THREE.Mesh(deckGeo, deckMat);
+        deck.castShadow = true;
+        group.add(deck);
+        const grip = new THREE.Mesh(gripGeo, gripMat);
+        grip.position.y = 0.045;
+        group.add(grip);
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const wheel = new THREE.Mesh(wheelPUGeo, wheelPuMat);
+            wheel.rotation.z = Math.PI / 2;
+            wheel.position.set(sx * 0.22, -0.08, sz * 0.5);
+            group.add(wheel);
+          }
+        }
+      } else {
+        const shoe = new THREE.Mesh(horseshoeGeo, shoeMat);
+        shoe.rotation.z = Math.PI;
+        shoe.position.y = 0.15;
+        shoe.castShadow = true;
+        group.add(shoe);
+        for (const s of [-1, 1]) {
+          const leg = new THREE.Mesh(legGeo, s < 0 ? shoeMat : legBlueMat);
+          leg.position.set(s * 0.42, -0.05, 0);
+          group.add(leg);
+          const tip = new THREE.Mesh(tipGeo, legBlueMat);
+          tip.position.set(s * 0.42, -0.28, 0);
+          group.add(tip);
+        }
+      }
+
+      group.position.set(x, type === 'skateboard' ? 1.0 : 1.2, z);
+      this.root.add(group);
+      this.powerUps.push({ type, mesh: group, x, z, taken: false });
+    }
+
+    this._powerUpGeos = [deckGeo, gripGeo, wheelPUGeo, horseshoeGeo, legGeo, tipGeo];
+  }
+
+  checkPickup(pos) {
+    for (const pu of this.powerUps) {
+      if (pu.taken) continue;
+      const dx = pos.x - pu.mesh.position.x;
+      const dz = pos.z - pu.mesh.position.z;
+      if (dx * dx + dz * dz < 1.2 * 1.2 && Math.abs(pos.y + 0.9 - pu.mesh.position.y) < 1.6) {
+        pu.taken = true;
+        pu.mesh.visible = false;
+        return pu.type;
+      }
+    }
+    return null;
+  }
+
+  updatePowerUps(dt, time) {
+    for (const pu of this.powerUps) {
+      if (pu.taken) continue;
+      pu.mesh.rotation.y += dt * 2.5;
+      const baseY = pu.type === 'skateboard' ? 1.0 : 1.2;
+      pu.mesh.position.y = baseY + Math.sin(time * 3 + pu.z) * 0.15;
+    }
   }
 
   buildDogs(roadWidth) {
@@ -438,14 +602,21 @@ export class Obstacles {
       b.mesh.quaternion.copy(b.body.quaternion);
     }
     if (this.cars.length) this.updateCars(dt);
+    this._puT = (this._puT || 0) + dt;
+    this.updatePowerUps(dt, this._puT);
     if (this.dogs.length && this._playerPos) {
       this.updateDogs(dt, this._playerPos);
     }
+    if (this.tumbleweeds.length) this.updateTumbleweeds(dt);
     if (this.config.wind) this.updateWind(dt);
   }
 
   setPlayerPos(pos) {
     this._playerPos = pos;
+  }
+
+  setSkateboard(active) {
+    this.hasSkateboard = !!active;
   }
 
   segmentIndexAt(z, segLen = 50) {
@@ -515,9 +686,22 @@ export class Obstacles {
         dog.halfWidth = roadWidth / 2 - 1;
       }
     }
+
+    for (const pu of this.powerUps) {
+      pu.taken = false;
+      pu.mesh.visible = true;
+      pu.x = (this.rng() - 0.5) * roadWidth * 0.6;
+      pu.z = baseZ - this.rng() * segLen;
+      pu.mesh.position.set(pu.x, pu.type === 'skateboard' ? 1.0 : 1.2, pu.z);
+    }
+
+    for (const tw of this.tumbleweeds) {
+      if (theme && theme.desert) this.resetTumbleweed(tw);
+    }
   }
 
   checkBanana(pos) {
+    if (this.hasSkateboard) return false;
     for (const banana of this.bananas) {
       const dx = pos.x - banana.body.position.x;
       const dz = pos.z - banana.body.position.z;
@@ -544,11 +728,14 @@ export class Obstacles {
     for (const g of this._trampolineGeos ?? []) g.dispose();
     for (const g of this._manholeGeos ?? []) g.dispose();
     for (const g of this._dogGeos ?? []) g.dispose();
+    for (const g of this._powerUpGeos ?? []) g.dispose();
     this.barrels.length = 0;
     this.bananas.length = 0;
     this.cars.length = 0;
     this.trampolines.length = 0;
     this.manholes.length = 0;
     this.dogs.length = 0;
+    this.powerUps.length = 0;
+    this.tumbleweeds.length = 0;
   }
 }

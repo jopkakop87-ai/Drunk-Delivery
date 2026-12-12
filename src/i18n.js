@@ -38,6 +38,9 @@ const EXACT = {
   'Ледяной каток': 'Ice Rink',
   'Оживлённое шоссе': 'Busy Highway',
   'Крыша небоскрёба': 'Skyscraper Roof',
+  'Финальный спринт на крыше': 'Final Rooftop Sprint',
+  'Уровень 7: Дикий Запад': 'Level 7: Wild West',
+  'Дикий Запад': 'Wild West',
   'Бесконечный режим': 'Endless Mode',
 
   '∞ Бесконечный': '∞ Endless',
@@ -48,12 +51,26 @@ const EXACT = {
   'КОД': 'CODE',
   'Ваш ник': 'Your nick',
   'Никнейм': 'Nickname',
+  'IP сервера': 'Server IP',
+
+  'Лобби мультиплеера': 'Multiplayer Lobby',
+  'Создать комнату': 'Create Room',
+  'Обновить': 'Refresh',
+  'Назад': 'Back',
+  'Комната': 'Room',
+  'Хост': 'Host',
+  'Нет открытых комнат. Создайте свою!': 'No open rooms. Create your own!',
+  'Загрузка комнат...': 'Loading rooms...',
 
   'Друг подключён!': 'Friend connected!',
   'Ожидание друга...': 'Waiting for friend...',
   'Сервер недоступен': 'Server unavailable',
   'Комната не найдена': 'Room not found',
   'Подключение к серверу...': 'Connecting to server...',
+
+  '💣 Горячая картошка': '💣 Hot Potato',
+  'Победил в раунде!': 'Round Winner!',
+  'Взрыв! Ты проиграл 💥': 'Explosion! You lost 💥',
 
   'ДОСТАВКА СОСТОЯЛАСЬ! 🎉': 'DELIVERY COMPLETE! 🎉',
   'Пицца уничтожена... 😭': 'Pizza destroyed... 😭',
@@ -69,11 +86,26 @@ const EXACT = {
 
   '⚡ ЭНЕРГЕТИКА! x2 шатание, 5 секунд': '⚡ ENERGY! x2 wobble, 5 seconds',
 
+  'Скейтборд': 'Skateboard',
+  'Магнит баланса': 'Balance Magnet',
+  '🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд': '🛹 SKATEBOARD! x1.5 speed, 6 seconds',
+  '🧲 МАГНИТ БАЛАНСА! Груз стабилен, 8 секунд': '🧲 BALANCE MAGNET! Cargo stable, 8 seconds',
+  '🛹 Перепрыгнул банан!': '🛹 Jumped over the banana!',
+  '🛹 Перепрыгнул люк!': '🛹 Jumped over the manhole!',
+
+  'Арбузы': 'Watermelons',
+  'арбузов': 'watermelons',
+
   'Настройки': 'Settings',
   'Язык': 'Language',
   'Громкость звука': 'Sound volume',
   'Чувствительность мыши': 'Mouse sensitivity',
   'Закрыть': 'Close',
+
+  'Одиночная игра': 'Singleplayer',
+  'Бесконечный режим': 'Endless Mode',
+  'Мультиплеер': 'Multiplayer',
+  'В главное меню': 'Main Menu',
 
   'Скины курьера': 'Courier Skins',
   'Стандарт': 'Standard',
@@ -84,6 +116,15 @@ const EXACT = {
   'Рекорд 100 м в бесконечном режиме': 'Reach a record of 100 m in endless mode',
   'Рекорд 250 м в бесконечном режиме': 'Reach a record of 250 m in endless mode',
   'Пройди 3-й уровень или пробеги 400 м': 'Clear level 3 or run 400 m',
+
+  'Следы при беге': 'Running Trails',
+  'Без следа': 'No Trail',
+  'Облачка пыли': 'Dust Clouds',
+  'Огненный след': 'Fire Trail',
+  'Радуга': 'Rainbow',
+  'Рекорд 50 м в бесконечном режиме': 'Reach a record of 50 m in endless mode',
+  'Рекорд 200 м в бесконечном режиме': 'Reach a record of 200 m in endless mode',
+  'Рекорд 350 м в бесконечном режиме': 'Reach a record of 350 m in endless mode',
 };
 
 const PATTERNS = [
@@ -226,3 +267,10 @@ class I18n {
 }
 
 export const i18n = new I18n();
+
+// Friend disconnected message translations
+if (typeof window !== 'undefined') {
+  if (!window.i18nTranslations) window.i18nTranslations = {};
+  window.i18nTranslations.friendDisconnectedRu = 'Друг отключился. Код: ${code} — ждём...';
+  window.i18nTranslations.friendDisconnectedEn = 'Friend disconnected. Code: ${code} — waiting...';
+}

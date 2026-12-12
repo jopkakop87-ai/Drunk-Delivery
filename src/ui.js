@@ -1,9 +1,16 @@
 import { i18n, saveSettings, loadAllSettings, loadSettingsFromDesktop } from './i18n.js';
-import { SKINS, loadSelectedSkinId, saveSelectedSkinId } from './skins.js';
+import { SKINS, TRAILS, loadSelectedSkinId, saveSelectedSkinId, loadSelectedTrailId, saveSelectedTrailId } from './skins.js';
 
 const SKINS_CSS = `
-.skins-card { max-height: 80vh; overflow-y: auto; min-width: 420px; }
+.skins-card { max-height: 85vh; overflow-y: auto; min-width: 420px; }
 .skins-list { display: flex; flex-direction: column; gap: 10px; }
+.trails-section { margin-top: 20px; padding-top: 16px; border-top: 2px solid #e0e0e0; }
+.trails-title { font-size: 18px; font-weight: bold; color: #333; margin-bottom: 12px; }
+.trail-row { display: flex; align-items: center; gap: 14px; background: #f5f5f5; border-radius: 12px; padding: 10px 14px; }
+.trail-row.skin-selected { outline: 3px solid #ffb703; background: #fff8e6; }
+.trail-row.skin-locked { opacity: 0.75; }
+.trail-swatch { width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0; box-shadow: inset 0 0 4px rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; font-size: 28px; }
+.trail-info { flex: 1; min-width: 0; }
 .skin-row { display: flex; align-items: center; gap: 14px; background: #f5f5f5; border-radius: 12px; padding: 10px 14px; }
 .skin-row.skin-selected { outline: 3px solid #ffb703; background: #fff8e6; }
 .skin-row.skin-locked { opacity: 0.75; }
@@ -16,18 +23,45 @@ const SKINS_CSS = `
 .skin-lock { font-size: 22px; flex-shrink: 0; }`;
 
 const MP_CSS = `
-#mp-nickname-input { width: 110px; padding: 5px 8px; border-radius: 8px; border: 2px solid #ffb703; font-size: 14px; text-align: center; background: #fff; color: #333; }
-#mp-nickname-input:focus { outline: none; border-color: #fb8500; }
 .mp-results-title { margin-bottom: 6px; font-weight: bold; }
 .mp-results { margin: 0 auto; border-collapse: collapse; font-size: 15px; }
 .mp-results td { padding: 4px 12px; text-align: left; white-space: nowrap; }
 .mp-row-winner td { background: rgba(255, 183, 3, 0.35); font-weight: bold; border-radius: 6px; }
-.mp-results-banner { margin-top: 8px; font-size: 17px; font-weight: bold; color: #b45f06; }`;
+.mp-results-banner { margin-top: 8px; font-size: 17px; font-weight: bold; color: #b45f06; }
+
+#mp-lobby-modal { display: flex; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); z-index: 2500; }
+.mp-lobby-card { background: #fff; border-radius: 16px; padding: 32px; min-width: 480px; max-width: 600px; max-height: 80vh; display: flex; flex-direction: column; gap: 20px; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+.mp-lobby-title { font-size: 28px; font-weight: bold; color: #333; text-align: center; margin: 0; }
+.mp-nick-row { display: flex; align-items: center; gap: 12px; }
+.mp-nick-label { font-size: 16px; font-weight: bold; color: #555; white-space: nowrap; }
+#mp-lobby-nickname { flex: 1; padding: 10px 14px; border-radius: 10px; border: 2px solid #ffb703; font-size: 16px; background: #fff; color: #333; }
+#mp-lobby-nickname:focus { outline: none; border-color: #fb8500; }
+.mp-server-row { display: flex; align-items: center; gap: 12px; margin-top: -12px; }
+.mp-server-label { font-size: 16px; font-weight: bold; color: #555; white-space: nowrap; }
+#mp-lobby-server-ip { flex: 0 0 180px; padding: 10px 14px; border-radius: 10px; border: 2px solid #ffb703; font-size: 16px; background: #fff; color: #333; }
+#mp-lobby-server-ip:focus { outline: none; border-color: #fb8500; }
+.mp-room-card-hint { font-size: 12px; color: #999; margin-top: 4px; }
+.mp-rooms-section { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 200px; max-height: 400px; }
+.mp-room-card { background: #f5f5f5; border-radius: 12px; padding: 16px; display: flex; align-items: center; gap: 14px; }
+.mp-room-info { flex: 1; min-width: 0; }
+.mp-room-code { font-size: 18px; font-weight: bold; color: #333; }
+.mp-room-host { font-size: 14px; color: #777; margin-top: 2px; }
+.mp-room-players { font-size: 16px; font-weight: bold; color: #555; white-space: nowrap; }
+.mp-join-btn { border: none; border-radius: 8px; padding: 10px 20px; font-size: 15px; cursor: pointer; background: #ffb703; color: #333; font-weight: bold; white-space: nowrap; }
+.mp-join-btn:hover { background: #ffc93c; }
+.mp-empty-msg { text-align: center; color: #999; font-size: 15px; padding: 40px 20px; }
+.mp-lobby-buttons { display: flex; gap: 12px; justify-content: center; }
+.mp-lobby-btn { border: none; border-radius: 10px; padding: 12px 24px; font-size: 16px; cursor: pointer; background: #ffb703; color: #333; font-weight: bold; min-width: 140px; }
+.mp-lobby-btn:hover { background: #ffc93c; }
+.mp-lobby-btn.secondary { background: #e0e0e0; }
+.mp-lobby-btn.secondary:hover { background: #d0d0d0; }`;
 
 export class UI {
-  constructor({ onRestart, onNextLevel, onEndless, onSkinSelect, onNicknameChange, audio, cam }) {
+  constructor({ onRestart, onNextLevel, onEndless, onSkinSelect, onNicknameChange, audio, cam, onHotPotatoStart, onMainMenu, multiplayer }) {
     this._onSkinSelect = onSkinSelect;
     this._onNicknameChange = onNicknameChange;
+    this._onMainMenu = onMainMenu;
+    this.multiplayer = multiplayer || null;
     this.pizzaEl = document.getElementById('pizza-counter');
     this.timerEl = document.getElementById('timer');
     this.levelEl = document.getElementById('level-indicator');
@@ -41,6 +75,11 @@ export class UI {
     this.distanceEl.id = 'endless-distance';
     this.distanceEl.className = 'hidden';
     this.timerEl.after(this.distanceEl);
+
+    this.powerUpEl = document.createElement('div');
+    this.powerUpEl.id = 'powerup-indicator';
+    this.powerUpEl.className = 'hidden';
+    this.distanceEl.after(this.powerUpEl);
 
     this.endlessBtn = document.createElement('button');
     this.endlessBtn.id = 'btn-endless';
@@ -61,6 +100,24 @@ export class UI {
     this.skinsBtn.title = i18n.translate('Скины курьера');
     if (hud) hud.appendChild(this.skinsBtn);
 
+    this.hotPotatoBtn = document.createElement('button');
+    this.hotPotatoBtn.id = 'btn-hot-potato';
+    this.hotPotatoBtn.textContent = '💣 Горячая картошка';
+    this.hotPotatoBtn.className = 'hidden';
+    if (hud) hud.appendChild(this.hotPotatoBtn);
+
+    const hotPotatoStyle = document.createElement('style');
+    hotPotatoStyle.id = 'hot-potato-btn-style';
+    hotPotatoStyle.textContent = `
+      #btn-hot-potato { pointer-events: auto; z-index: 1000; cursor: pointer; }`;
+    document.head.appendChild(hotPotatoStyle);
+
+    const hotPotatoTimerEl = document.createElement('div');
+    hotPotatoTimerEl.id = 'hot-potato-timer';
+    hotPotatoTimerEl.className = 'hidden';
+    this.timerEl.after(hotPotatoTimerEl);
+    this.hotPotatoTimerEl = hotPotatoTimerEl;
+
     if (!document.getElementById('mp-css')) {
       const style = document.createElement('style');
       style.id = 'mp-css';
@@ -68,31 +125,7 @@ export class UI {
       document.head.appendChild(style);
     }
 
-    this.nicknameInput = document.createElement('input');
-    this.nicknameInput.type = 'text';
-    this.nicknameInput.id = 'mp-nickname-input';
-    this.nicknameInput.maxLength = 14;
-    const savedNick = localStorage.getItem('drunkdelivery-nickname');
-    if (savedNick) {
-      this.nicknameInput.value = String(savedNick).slice(0, 14);
-    } else {
-      this.nicknameInput.value = `Курьер_${Math.floor(Math.random() * 90) + 10}`;
-    }
-    this.nicknameInput.placeholder = 'Никнейм';
-    this.nicknameInput.title = i18n.translate('Ваш ник');
-    const mpPanelEl = document.getElementById('mp-panel');
-    const createBtnEl = document.getElementById('btn-mp-create');
-    if (mpPanelEl && createBtnEl) {
-      mpPanelEl.insertBefore(this.nicknameInput, createBtnEl);
-    }
-
-    this.nicknameInput.addEventListener('keydown', (e) => e.stopPropagation());
-    this.nicknameInput.addEventListener('input', () => {
-      const value = this.getNickname();
-      localStorage.setItem('drunkdelivery-nickname', value);
-      saveSettings({ nickname: value });
-      if (this._onNicknameChange) this._onNicknameChange(value);
-    });
+    this._lobbyNicknameInput = null;
 
     this.loseStats = document.createElement('p');
     this.loseStats.id = 'endless-lose-stats';
@@ -120,10 +153,15 @@ export class UI {
       this.openSkins(onSkinSelect);
     });
 
+    this.hotPotatoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (onHotPotatoStart) onHotPotatoStart();
+    });
+
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape') { this.closeSettings(); this.closeSkins(); return; }
+      if (e.code === 'Escape') { this.closeSettings(); this.closeSkins(); this.closeMultiplayerLobby(); return; }
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-      if (e.code === 'KeyR') onRestart();
+      if (e.code === 'KeyR' && !this._lobbyEl) onRestart();
     });
 
     window.addEventListener('i18n:change', () => {
@@ -143,16 +181,22 @@ export class UI {
   }
 
   getNickname() {
-    if (!this.nicknameInput) return '???';
-    const value = this.nicknameInput.value.trim().slice(0, 14);
-    return value || '???';
+    const savedNick = localStorage.getItem('drunkdelivery-nickname');
+    if (savedNick) return String(savedNick).slice(0, 14);
+    if (this._lobbyNicknameInput && this._lobbyNicknameInput.value.trim()) {
+      return this._lobbyNicknameInput.value.trim().slice(0, 14);
+    }
+    return `Курьер_${Math.floor(Math.random() * 90) + 10}`;
   }
 
   setNickname(value) {
-    if (!this.nicknameInput || typeof value !== 'string') return;
+    if (typeof value !== 'string') return;
     const trimmed = value.trim().slice(0, 14);
-    if (trimmed && this.nicknameInput.value !== trimmed) {
-      this.nicknameInput.value = trimmed;
+    if (!trimmed) return;
+    localStorage.setItem('drunkdelivery-nickname', trimmed);
+    saveSettings({ nickname: trimmed });
+    if (this._lobbyNicknameInput && this._lobbyNicknameInput.value !== trimmed) {
+      this._lobbyNicknameInput.value = trimmed;
     }
   }
 
@@ -192,6 +236,7 @@ export class UI {
     const el = document.createElement('div');
     el.id = 'settings-modal';
     el.className = 'overlay';
+    el.style.zIndex = '1200';
     el.innerHTML = `
       <div class="settings-card">
         <h2 data-i18n="Настройки"></h2>
@@ -216,6 +261,7 @@ export class UI {
           <span data-i18n="Фоновая музыка"></span>
           <input type="checkbox" id="chk-music" />
         </div>
+        <button id="btn-settings-main-menu" data-i18n="В главное меню"></button>
         <button id="btn-settings-close" data-i18n="Закрыть"></button>
       </div>`;
     document.body.appendChild(el);
@@ -252,6 +298,25 @@ export class UI {
 
     el.querySelector('#btn-lang-ru').addEventListener('click', () => i18n.setLang('ru'));
     el.querySelector('#btn-lang-en').addEventListener('click', () => i18n.setLang('en'));
+    const mainMenuBtn = el.querySelector('#btn-settings-main-menu');
+    if (mainMenuBtn && this._onMainMenu) {
+      mainMenuBtn.addEventListener('click', () => {
+        this.closeSettings();
+        if (this.multiplayer && typeof this.multiplayer.disconnect === 'function') {
+          this.multiplayer.disconnect();
+        }
+        if (this.hotPotatoBtn) this.showHotPotatoButton(false);
+        this._onMainMenu();
+      });
+    } else {
+      mainMenuBtn.classList.add('hidden');
+    }
+    const menuOverlayActive = document.getElementById('main-menu-overlay') !== null;
+    if (menuOverlayActive) {
+      mainMenuBtn.style.display = 'none';
+    } else {
+      mainMenuBtn.style.display = 'block';
+    }
     el.querySelector('#btn-settings-close').addEventListener('click', () => this.closeSettings());
     el.addEventListener('click', (e) => { if (e.target === el) this.closeSettings(); });
 
@@ -353,6 +418,69 @@ export class UI {
 
     card.appendChild(list);
 
+    const trailsSection = document.createElement('div');
+    trailsSection.className = 'trails-section';
+    
+    const trailsTitle = document.createElement('div');
+    trailsTitle.className = 'trails-title';
+    trailsTitle.textContent = i18n.translate('Следы при беге');
+    trailsSection.appendChild(trailsTitle);
+
+    const selectedTrailId = loadSelectedTrailId();
+    const trailList = document.createElement('div');
+    trailList.className = 'skins-list';
+
+    for (const trail of TRAILS) {
+      const unlocked = trail.isUnlocked();
+      const isSelected = trail.id === selectedTrailId;
+
+      const row = document.createElement('div');
+      row.className = 'trail-row' + (isSelected ? ' skin-selected' : '') + (!unlocked ? ' skin-locked' : '');
+
+      const swatch = document.createElement('div');
+      swatch.className = 'trail-swatch';
+      swatch.textContent = trail.emoji;
+
+      const info = document.createElement('div');
+      info.className = 'skin-info';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'skin-name';
+      nameEl.textContent = `${trail.name}${isSelected ? ' ✓' : ''}`;
+      info.appendChild(nameEl);
+      
+      if (!unlocked && trail.conditionText) {
+        const condEl = document.createElement('div');
+        condEl.className = 'skin-condition';
+        condEl.textContent = `🔒 ${i18n.translate(trail.conditionText)}`;
+        info.appendChild(condEl);
+      }
+
+      row.appendChild(swatch);
+      row.appendChild(info);
+
+      if (unlocked && !isSelected) {
+        const btn = document.createElement('button');
+        btn.className = 'skin-select-btn';
+        btn.textContent = i18n.translate('Выбрать');
+        btn.addEventListener('click', () => {
+          saveSelectedTrailId(trail.id);
+          this.closeSkins();
+          this.openSkins(onSkinSelect);
+        });
+        row.appendChild(btn);
+      } else if (!unlocked) {
+        const lock = document.createElement('div');
+        lock.className = 'skin-lock';
+        lock.textContent = '🔒';
+        row.appendChild(lock);
+      }
+
+      trailList.appendChild(row);
+    }
+
+    trailsSection.appendChild(trailList);
+    card.appendChild(trailsSection);
+
     const closeBtn = document.createElement('button');
     closeBtn.id = 'btn-skins-close';
     closeBtn.className = 'skin-select-btn';
@@ -373,6 +501,213 @@ export class UI {
     this._skinsEl = null;
   }
 
+  openMultiplayerLobby({ multiplayer, onCreateRoom, onJoinRoom, onBack }) {
+    if (this._lobbyEl) { this.closeMultiplayerLobby(); return; }
+    const el = document.createElement('div');
+    el.id = 'mp-lobby-modal';
+    el.className = 'overlay';
+
+    const card = document.createElement('div');
+    card.className = 'mp-lobby-card settings-card';
+    card.innerHTML = `
+      <h2 class="mp-lobby-title" data-i18n="Multiplayer Lobby">Multiplayer Lobby</h2>
+      <div class="mp-nick-row">
+        <span class="mp-nick-label" data-i18n="Nickname">Nickname</span>
+      </div>`;
+
+    const nickInput = document.createElement('input');
+    nickInput.id = 'mp-lobby-nickname';
+    nickInput.type = 'text';
+    nickInput.maxLength = 14;
+    nickInput.placeholder = i18n.translate('Nickname');
+    const savedNick = localStorage.getItem('drunkdelivery-nickname');
+    if (savedNick) {
+      nickInput.value = String(savedNick).slice(0, 14);
+    } else {
+      nickInput.value = `Курьер_${Math.floor(Math.random() * 90) + 10}`;
+    }
+    card.querySelector('.mp-nick-row').appendChild(nickInput);
+    this._lobbyNicknameInput = nickInput;
+
+    const serverRow = document.createElement('div');
+    serverRow.className = 'mp-server-row';
+    const serverLabel = document.createElement('span');
+    serverLabel.className = 'mp-server-label';
+    serverLabel.setAttribute('data-i18n', 'Server IP');
+    serverLabel.textContent = i18n.translate('Server IP');
+    serverRow.appendChild(serverLabel);
+
+    const serverInput = document.createElement('input');
+    serverInput.id = 'mp-lobby-server-ip';
+    serverInput.type = 'text';
+    serverInput.placeholder = '127.0.0.1';
+    serverInput.value = localStorage.getItem('drunkdelivery-server-ip') || '127.0.0.1';
+    serverRow.appendChild(serverInput);
+    this._lobbyServerInput = serverInput;
+
+    const onNickChange = () => {
+      const value = nickInput.value.trim().slice(0, 14);
+      localStorage.setItem('drunkdelivery-nickname', value);
+      saveSettings({ nickname: value });
+      if (this._onNicknameChange) this._onNicknameChange(value);
+    };
+    nickInput.addEventListener('keydown', (e) => e.stopPropagation());
+    nickInput.addEventListener('input', onNickChange);
+
+    const syncServerIp = () => {
+      const ip = serverInput.value.trim();
+      if (!ip) return;
+      localStorage.setItem('drunkdelivery-server-ip', ip);
+      saveSettings({ serverIp: ip });
+      multiplayer.setServerUrl(`ws://${ip}:8080`);
+    };
+    serverInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') syncServerIp(); });
+    serverInput.addEventListener('change', syncServerIp);
+
+    card.querySelector('.mp-nick-row').after(serverRow);
+
+    const roomsSection = document.createElement('div');
+    roomsSection.className = 'mp-rooms-section';
+    card.appendChild(roomsSection);
+
+    const buttonsRow = document.createElement('div');
+    buttonsRow.className = 'mp-lobby-buttons';
+    const createBtn = document.createElement('button');
+    createBtn.className = 'mp-lobby-btn';
+    createBtn.textContent = i18n.translate('Create Room');
+    const refreshBtn = document.createElement('button');
+    refreshBtn.className = 'mp-lobby-btn secondary';
+    refreshBtn.textContent = i18n.translate('Refresh');
+    const backBtn = document.createElement('button');
+    backBtn.className = 'mp-lobby-btn secondary';
+    backBtn.textContent = i18n.translate('Back');
+    buttonsRow.appendChild(createBtn);
+    buttonsRow.appendChild(refreshBtn);
+    buttonsRow.appendChild(backBtn);
+    card.appendChild(buttonsRow);
+
+    el.appendChild(card);
+    document.body.appendChild(el);
+    this._lobbyEl = el;
+    if (document.exitPointerLock) document.exitPointerLock();
+
+    const renderRooms = (rooms) => {
+      roomsSection.innerHTML = '';
+      if (!Array.isArray(rooms) || !rooms.length) {
+        const empty = document.createElement('div');
+        empty.className = 'mp-empty-msg';
+        empty.textContent = i18n.translate('No open rooms. Create one!');
+        roomsSection.appendChild(empty);
+        return;
+      }
+      for (const room of rooms) {
+        if (!room || typeof room !== 'object') continue;
+        const players = Number(room.players) || 0;
+        const maxPlayers = Number(room.maxPlayers) || 2;
+        const hasSpace = players < maxPlayers;
+
+        const cardEl = document.createElement('div');
+        cardEl.className = 'mp-room-card';
+
+        const info = document.createElement('div');
+        info.className = 'mp-room-info';
+        const codeEl = document.createElement('div');
+        codeEl.className = 'mp-room-code';
+        codeEl.textContent = i18n.translate('Комната') + ` ${String(room.id || room.code || '').toUpperCase()}`;
+        const hostEl = document.createElement('div');
+        hostEl.className = 'mp-room-host';
+        hostEl.textContent = `${i18n.translate('Хост')}: ${room.hostName || room.hostNickname || '???'}`;
+        info.appendChild(codeEl);
+        info.appendChild(hostEl);
+
+        const playersEl = document.createElement('div');
+        playersEl.className = 'mp-room-players';
+        playersEl.textContent = `${players}/${maxPlayers}`;
+
+        cardEl.appendChild(info);
+        cardEl.appendChild(playersEl);
+
+        if (hasSpace) {
+          const joinBtn = document.createElement('button');
+          joinBtn.className = 'mp-join-btn';
+          joinBtn.textContent = i18n.translate('Join');
+          joinBtn.addEventListener('click', () => {
+            onNickChange();
+            syncServerIp();
+            this.closeMultiplayerLobby();
+            if (onJoinRoom) onJoinRoom(String(room.id || room.code || ''));
+          });
+          cardEl.appendChild(joinBtn);
+        }
+
+        roomsSection.appendChild(cardEl);
+      }
+    };
+
+    const refreshRooms = () => {
+      let loadingShown = false;
+      
+      const renderLoadingState = (text) => {
+        roomsSection.innerHTML = '';
+        const empty = document.createElement('div');
+        empty.className = 'mp-empty-msg';
+        empty.textContent = text;
+        roomsSection.appendChild(empty);
+        loadingShown = true;
+      };
+
+      const handleRoomsResponse = (rooms) => {
+        clearTimeout(timeoutId);
+        
+        if (!Array.isArray(rooms)) return;
+        
+        renderRooms(rooms);
+      };
+
+      renderLoadingState(i18n.translate('Loading rooms...'));
+
+      let timeoutId = setTimeout(() => {
+        const emptyEl = roomsSection.querySelector('.mp-empty-msg');
+        if (emptyEl && loadingShown) {
+          emptyEl.textContent = i18n.translate('No rooms yet');
+        }
+      }, 2000);
+
+      if (multiplayer && typeof multiplayer.listRooms === 'function') {
+        multiplayer.listRooms(handleRoomsResponse);
+      } else {
+        clearTimeout(timeoutId);
+        renderRooms([]);
+      }
+    };
+
+    createBtn.addEventListener('click', () => {
+      onNickChange();
+      syncServerIp();
+      this.closeMultiplayerLobby();
+      if (onCreateRoom) onCreateRoom();
+    });
+
+    refreshBtn.addEventListener('click', () => { syncServerIp(); refreshRooms(); });
+
+    backBtn.addEventListener('click', () => {
+      this.closeMultiplayerLobby();
+      if (onBack) onBack();
+    });
+
+    el.addEventListener('click', (e) => { if (e.target === el) this.closeMultiplayerLobby(); });
+
+    refreshRooms();
+  }
+
+  closeMultiplayerLobby() {
+    if (!this._lobbyEl) return;
+    this._lobbyEl.remove();
+    this._lobbyEl = null;
+    this._lobbyNicknameInput = null;
+    this._lobbyServerInput = null;
+  }
+
   setTimer(t) { this.timerEl.textContent = `${t.toFixed(1)} c`; }
 
   setEndlessMode(on) {
@@ -388,7 +723,34 @@ export class UI {
     this.distanceEl.textContent = `${Math.floor(meters)} м · Рекорд: ${Math.floor(best)} м`;
   }
 
+  updatePowerUps(skateTime, magnetTime) {
+    const parts = [];
+    if (skateTime > 0) parts.push(`🛹 ${skateTime.toFixed(1)} s`);
+    if (magnetTime > 0) parts.push(`🧲 ${magnetTime.toFixed(1)} s`);
+    if (!parts.length) {
+      this.powerUpEl.classList.add('hidden');
+      return;
+    }
+    this.powerUpEl.textContent = parts.join(' · ');
+    this.powerUpEl.classList.remove('hidden');
+  }
+
   setLevel(num, name) { this.levelEl.textContent = `Уровень ${num}: ${name}`; }
+
+  showHotPotatoButton(show) { this.hotPotatoBtn.classList.toggle('hidden', !show); }
+
+  updateHotPotatoTimer(remaining) {
+    if (remaining <= 0 || remaining == null) {
+      this.hotPotatoTimerEl.classList.add('hidden');
+      return;
+    }
+    this.hotPotatoTimerEl.textContent = `💣 ${remaining.toFixed(1)} с`;
+    this.hotPotatoTimerEl.classList.remove('hidden');
+  }
+
+  setHotPotatoWinner(won) {
+    // Placeholder for winner notification if needed later.
+  }
 
   showNextLevelButton(show) { this.nextLevelBtn.classList.toggle('hidden', !show); }
 

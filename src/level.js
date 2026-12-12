@@ -11,10 +11,11 @@ export const LEVELS = [
   { name: 'Ночной город', roadWidth: 14, bridge: false, night: true, barrelSpeed: 1.6, pigeonSpeed: 1.8 },
   { name: 'Ледяной каток', roadWidth: 14, bridge: false, night: false, ice: true, barrelSpeed: 1.35, pigeonSpeed: 1.2 },
   { name: 'Оживлённое шоссе', roadWidth: 20, bridge: false, highway: true, night: false, barrelSpeed: 1.4, pigeonSpeed: 1.3 },
-  { name: 'Финальный спринт на крыше', roadWidth: 8, bridge: false, roof: true, wind: true, night: false, barrelSpeed: 2, pigeonSpeed: 2.6 },
+  { name: 'Крыша небоскрёба', roadWidth: 8, bridge: false, roof: true, wind: true, night: false, barrelSpeed: 2, pigeonSpeed: 2.6 },
+  { name: 'Дикий Запад', roadWidth: 14, bridge: false, night: false, desert: true, barrelSpeed: 1.5, pigeonSpeed: 1.2, cargoType: 'watermelon' },
 ];
 
-export const ENDLESS_THEMES = [0, 3, 4, 5, 1, 2];
+export const ENDLESS_THEMES = [0, 3, 4, 5, 6, 1, 2];
 
 function skyFor(scene, level) {
   let skyColor;
@@ -24,6 +25,8 @@ function skyFor(scene, level) {
     skyColor = new THREE.Color(0x0a1030);
   } else if (level.ice) {
     skyColor = new THREE.Color(0xcfeeff);
+  } else if (level.desert) {
+    skyColor = new THREE.Color(0xf5c98a);
   } else {
     skyColor = new THREE.Color(level.bridge ? 0xaee6f8 : 0x9fd8ff);
   }
@@ -34,8 +37,8 @@ function skyFor(scene, level) {
 
 function addLights(root, level) {
   const hemi = new THREE.HemisphereLight(
-    level.roof || level.ice ? 0xd8f0ff : level.night ? 0x2a3560 : 0xbfe3ff,
-    level.night ? 0x101820 : level.ice ? 0xcfe8f5 : 0x7a9b5e,
+    level.roof || level.ice ? 0xd8f0ff : level.night ? 0x2a3560 : level.desert ? 0xffe9c4 : 0xbfe3ff,
+    level.night ? 0x101820 : level.ice ? 0xcfe8f5 : level.desert ? 0xd9b072 : 0x7a9b5e,
     level.night ? 0.35 : 0.7
   );
   root.add(hemi);
@@ -54,10 +57,11 @@ function addLights(root, level) {
   return { hemi, sun };
 }
 
-function roadColorFor(level) {
+export function roadColorFor(level) {
   if (level.ice) return 0xaee3f5;
   if (level.highway) return 0x46464e;
   if (level.roof) return 0x5a5f6d;
+  if (level.desert) return 0xd98f2b;
   return level.night ? 0x3a3a45 : 0x555560;
 }
 
@@ -124,14 +128,70 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
 
     const grass = new THREE.Mesh(
       new THREE.PlaneGeometry(600, 600),
-      new THREE.MeshLambertMaterial({ color: level.ice ? 0xe8f4fb : level.night ? 0x2e4a28 : 0x8bc34a })
+      new THREE.MeshLambertMaterial({ color: level.ice ? 0xe8f4fb : level.night ? 0x2e4a28 : level.desert ? 0xe8c979 : 0x8bc34a })
     );
     grass.rotation.x = -Math.PI / 2;
     grass.position.y = -0.02;
     grass.receiveShadow = true;
     root.add(grass);
 
-    const sidewalkMat = new THREE.MeshLambertMaterial({ color: level.night ? 0x6b6b63 : 0xbdbdb3 });
+    if (level.desert) {
+      const fenceMat = new THREE.MeshLambertMaterial({ color: 0x8d5a2b });
+      const railMat = new THREE.MeshLambertMaterial({ color: 0xa9743c });
+      for (const side of [-1, 1]) {
+        const x = side * (roadWidth / 2 + 4.5);
+        for (let z = 6; z > zCenter - length / 2 + 4; z -= 3) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.4, 0.25), fenceMat);
+          post.position.set(x, 0.7, z);
+          post.castShadow = true;
+          root.add(post);
+
+          const body = new CANNON.Body({ mass: 0 });
+          body.addShape(new CANNON.Box(new CANNON.Vec3(0.15, 0.7, 0.15)));
+          body.position.set(x, 0.7, z);
+          world.addBody(body);
+          worldBodies.push(body);
+        }
+        for (const railY of [0.6, 1.1]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.25, length), railMat);
+          rail.position.set(x + side * 0.1, railY, zCenter);
+          root.add(rail);
+        }
+      }
+
+      const cactusMat = new THREE.MeshLambertMaterial({ color: 0x2e7d32 });
+      for (let i = 0; i < 6; i++) {
+        const side = rng() < 0.5 ? -1 : 1;
+        const cx = side * (roadWidth / 2 + 8 + rng() * 30);
+        const cz = zCenter + (rng() - 0.5) * length;
+        const height = 2.4 + rng() * 2;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, height, 8), cactusMat);
+        trunk.position.set(cx, height / 2, cz);
+        trunk.castShadow = true;
+        root.add(trunk);
+
+        const body = new CANNON.Body({ mass: 0 });
+        body.addShape(new CANNON.Cylinder(0.4, 0.45, height, 8));
+        body.position.set(cx, height / 2, cz);
+        world.addBody(body);
+        worldBodies.push(body);
+
+        if (rng() < 0.7) {
+          const armSide = rng() < 0.5 ? -1 : 1;
+          const armY = height * (0.45 + rng() * 0.25);
+          const armLen = 1 + rng() * 0.6;
+          const horiz = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, armLen, 8), cactusMat);
+          horiz.rotation.z = Math.PI / 2;
+          horiz.position.set(cx + armSide * (0.4 + armLen / 2 - 0.15), armY, cz);
+          root.add(horiz);
+
+          const up = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.1, 8), cactusMat);
+          up.position.set(cx + armSide * (0.4 + armLen - 0.35), armY + 0.6, cz);
+          root.add(up);
+        }
+      }
+    } else {
+      const sidewalkMat = new THREE.MeshLambertMaterial({ color: level.night ? 0x6b6b63 : 0xbdbdb3 });
     for (const side of [-1, 1]) {
       const sw = new THREE.Mesh(new THREE.BoxGeometry(4, 0.25, length), sidewalkMat);
       sw.position.set(side * (roadWidth / 2 + 2), 0.125, zCenter);
@@ -162,7 +222,15 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
         worldBodies.push(body);
       }
     }
+    }
   } else {
+    const roofBody = new CANNON.Body({ mass: 0, material: groundMat });
+    roofBody.addShape(new CANNON.Box(new CANNON.Vec3(roadWidth / 2 + 1.5, 0.4, length / 2)));
+    roofBody.position.set(0, -0.4, zCenter);
+    world.addBody(roofBody);
+    collidables.push(roofBody);
+    worldBodies.push(roofBody);
+
     const guardMat = new THREE.MeshLambertMaterial({ color: 0xcfd8dc });
     for (const side of [-1, 1]) {
       const x = side * (roadWidth / 2 + 0.3);
