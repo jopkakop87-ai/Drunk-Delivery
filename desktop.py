@@ -1,6 +1,7 @@
 import os
 import re
 import sys
+import time
 import json
 import shutil
 import zipfile
@@ -35,6 +36,45 @@ def resource_path(rel_path):
     if getattr(sys, 'frozen', False):
         return os.path.join(sys._MEIPASS, rel_path)
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), rel_path)
+
+
+def _flatten_nested_dist():
+    nested_index = os.path.join(GAME_DATA_DIR, "dist", "index.html")
+    if not os.path.isfile(nested_index):
+        return
+    nested_dir = os.path.join(GAME_DATA_DIR, "dist")
+    for name in os.listdir(nested_dir):
+        src = os.path.join(nested_dir, name)
+        dst = os.path.join(GAME_DATA_DIR, name)
+        if os.path.exists(dst):
+            if os.path.isdir(dst):
+                shutil.rmtree(dst)
+            else:
+                os.remove(dst)
+        shutil.move(src, dst)
+    try:
+        os.rmdir(nested_dir)
+    except OSError:
+        pass
+
+
+def ensure_index_html():
+    index_path = os.path.join(GAME_DATA_DIR, "index.html")
+    if os.path.isfile(index_path) and os.path.getsize(index_path) > 0:
+        return
+    bundled = resource_path("dist")
+    if not os.path.isdir(bundled):
+        return
+    try:
+        shutil.copytree(bundled, GAME_DATA_DIR, dirs_exist_ok=True)
+    except TypeError:
+        for root, _, files in os.walk(bundled):
+            for name in files:
+                full = os.path.join(root, name)
+                rel = os.path.relpath(full, bundled)
+                target = os.path.join(GAME_DATA_DIR, rel)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copy2(full, target)
 
 
 def ensure_game_data():
@@ -88,6 +128,8 @@ def apply_update(url):
                 json.dump({"version": int(remote_version)}, f)
         except OSError:
             pass
+
+        _flatten_nested_dist()
     except Exception:
         pass
 
@@ -402,6 +444,16 @@ def main():
     ensure_game_data()
     start_update_thread()
     start_mp_server_thread()
+
+    if not DEV_MODE:
+        wait_until = time.monotonic() + 20
+        index_path = os.path.join(GAME_DATA_DIR, "index.html")
+        while time.monotonic() < wait_until:
+            if os.path.isfile(index_path) and os.path.getsize(index_path) > 0:
+                break
+            threading.Event().wait(0.5)
+        _flatten_nested_dist()
+        ensure_index_html()
 
     server, port = create_http_server()
     threading.Thread(target=server.serve_forever, daemon=True).start()
