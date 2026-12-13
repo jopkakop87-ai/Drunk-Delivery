@@ -15,40 +15,67 @@ export const LEVELS = [
   { name: 'Крыша небоскрёба', roadWidth: 8, bridge: false, roof: true, wind: true, night: false, barrelSpeed: 2, pigeonSpeed: 2.6 },
   { name: 'Дикий Запад', roadWidth: 14, bridge: false, night: false, desert: true, barrelSpeed: 1.5, pigeonSpeed: 1.2, cargoType: 'watermelon' },
   { name: 'Кибер-город', roadWidth: 14, bridge: false, night: true, barrelSpeed: 1.3, pigeonSpeed: 1.8, cargoType: 'firework', cyber: true },
+  { name: 'Стройплощадка', roadWidth: 15, bridge: false, night: false, construction: true, barrelSpeed: 1.7, pigeonSpeed: 1.4, cargoType: 'cement' },
+  { name: 'Ночной неон', roadWidth: 16, bridge: false, night: true, neonNight: true, barrelSpeed: 1.5, pigeonSpeed: 2.0, cargoType: 'neon_soda' },
+  { name: 'Зимний гололёд', roadWidth: 13, bridge: false, night: false, ice: true, snow: true, barrelSpeed: 1.6, pigeonSpeed: 1.5, cargoType: 'aquarium' },
+  { name: 'Кибер-магистраль', roadWidth: 18, bridge: false, night: true, highway: true, cyber: true, boss2: true, barrelSpeed: 1.7, pigeonSpeed: 1.9, cargoType: 'firework' },
 ];
 
 export const ENDLESS_THEMES = [0, 3, 4, 5, 6, 1, 2];
+
+const CARGO_ICONS = { watermelon: '🍉', aquarium: '🐠', firework: '🎆', cement: '🧱', neon_soda: '🥤' };
+
+let currentLevelGroup = null;
+
+function removePrevLevelGroup() {
+  if (currentLevelGroup && currentLevelGroup.parent) {
+    currentLevelGroup.parent.remove(currentLevelGroup);
+  }
+  currentLevelGroup = null;
+}
 
 function skyFor(scene, level) {
   let skyColor;
   if (level.roof) {
     skyColor = new THREE.Color(0xbfe8ff);
+  } else if (level.neonNight || (level.cyber && level.night)) {
+    skyColor = new THREE.Color(0x060814);
+  } else if (level.snow) {
+    skyColor = new THREE.Color(0xdde9f2);
   } else if (level.night) {
     skyColor = new THREE.Color(0x0a1030);
   } else if (level.ice) {
     skyColor = new THREE.Color(0xcfeeff);
+  } else if (level.construction) {
+    skyColor = new THREE.Color(0xe8cfa0);
   } else if (level.desert) {
     skyColor = new THREE.Color(0xf5c98a);
   } else {
     skyColor = new THREE.Color(level.bridge ? 0xaee6f8 : 0x9fd8ff);
   }
   scene.background = skyColor;
-  scene.fog = level.roof ? new THREE.Fog(skyColor, 50, 170) : new THREE.Fog(skyColor, level.night ? 40 : 60, level.night ? 120 : 160);
+  if (level.neonNight || (level.cyber && level.night)) {
+    scene.fog = new THREE.FogExp2(0x060814, 0.008);
+  } else {
+    scene.fog = level.roof ? new THREE.Fog(skyColor, 50, 170) : new THREE.Fog(skyColor, level.night ? 40 : 60, level.night ? 120 : 160);
+  }
   return skyColor;
 }
 
 function addLights(root, level) {
-  const hemi = new THREE.HemisphereLight(
-    level.roof || level.ice ? 0xd8f0ff : level.night ? 0x2a3560 : level.desert ? 0xffe9c4 : 0xbfe3ff,
-    level.night ? 0x101820 : level.ice ? 0xcfe8f5 : level.desert ? 0xd9b072 : 0x7a9b5e,
-    level.night ? 0.35 : 0.7
-  );
+    const hemi = new THREE.HemisphereLight(
+      level.roof || level.ice ? 0xd8f0ff : level.snow ? 0xe6eef5 : level.night ? 0x2a3560 : level.desert ? 0xffe9c4 : 0xbfe3ff,
+      level.night ? 0x101820 : level.ice || level.snow ? 0xdfeaf2 : level.construction ? 0xa08a5e : level.desert ? 0xd9b072 : 0x7a9b5e,
+      level.night ? 0.35 : 0.7
+    );
   root.add(hemi);
 
   const sun = new THREE.DirectionalLight(level.night ? 0x8899cc : 0xfff2cc, level.night ? 0.4 : 1.4);
   sun.position.set(30, 50, -20);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.05;
   sun.shadow.camera.left = -60;
   sun.shadow.camera.right = 60;
   sun.shadow.camera.top = 60;
@@ -60,17 +87,24 @@ function addLights(root, level) {
 }
 
 export function roadColorFor(level) {
+  if (level.snow) return 0xd8e6f0;
   if (level.ice) return 0xaee3f5;
+  if (level.construction) return 0x7a6f5c;
+  if (level.neonNight) return 0x232338;
   if (level.highway) return 0x46464e;
   if (level.roof) return 0x5a5f6d;
   if (level.desert) return 0xd98f2b;
   return level.night ? 0x3a3a45 : 0x555560;
 }
 
+export function cargoIconFor(level) {
+  return CARGO_ICONS[level.cargoType] || '📦';
+}
+
 function makeRoad(root, worldBodies, collidables, world, groundMat, level, length, zCenter) {
   const rng = createRng(`${level.clouds ? 'clouds' : 'plain'}-${zCenter}`);
   const roadWidth = level.roadWidth;
-  const roadY = level.bridge ? 0.01 : 0;
+  const roadY = level.bridge ? 0.01 : -0.02;
   const isWet = level.rain || false;
   const asphaltMat = createAsphaltMaterial(roadColorFor(level), isWet);
   const road = new THREE.Mesh(
@@ -79,27 +113,60 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
   );
   road.rotation.x = -Math.PI / 2;
   road.position.set(0, roadY, zCenter);
-  road.receiveShadow = true;
+  road.receiveShadow = false;
   root.add(road);
 
   if (level.highway && !level.bridge) {
-    const lineMat = new THREE.MeshLambertMaterial({ color: 0xf5f5f5 });
+    const lineMat = new THREE.MeshLambertMaterial({ color: 0xf5f5f5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     for (const x of [-4, 0, 4]) {
       for (let z = -2; z > zCenter - length / 2 + 3; z -= 8) {
         const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 3), lineMat);
         dash.rotation.x = -Math.PI / 2;
-        dash.position.set(x, roadY + 0.01, z);
+        dash.position.set(x, roadY + 0.06, z);
         root.add(dash);
       }
     }
   } else {
     const dashGeo = new THREE.PlaneGeometry(0.4, 3);
-    const dashMat = new THREE.MeshLambertMaterial({ color: level.night ? 0xbfa75a : 0xffe082 });
+    const dashMat = new THREE.MeshLambertMaterial({ color: level.night ? 0xbfa75a : 0xffe082, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     for (let z = -2; z > zCenter - length / 2 + 3; z -= 8) {
       const dash = new THREE.Mesh(dashGeo, dashMat);
       dash.rotation.x = -Math.PI / 2;
-      dash.position.set(0, roadY + 0.01, z);
+      dash.position.set(0, roadY + 0.06, z);
       root.add(dash);
+    }
+  }
+
+  if ((level.cyber || level.neonNight) && !level.bridge) {
+    const cyanMat = new THREE.MeshLambertMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 2.0 });
+    const violetMat = new THREE.MeshLambertMaterial({ color: 0xa855f7, emissive: 0xa855f7, emissiveIntensity: 2.0 });
+    for (const side of [-1, 1]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, length), side < 0 ? cyanMat : violetMat);
+      strip.position.set(side * (roadWidth / 2 - 0.15), roadY + 0.06, zCenter);
+      root.add(strip);
+    }
+
+    const poleGeo = new THREE.CylinderGeometry(0.12, 0.15, 4.2, 8);
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+    for (const side of [-1, 1]) {
+      for (let z = -4; z > zCenter - length / 2 + 5; z -= 16) {
+        const x = side * (roadWidth / 2 + 2);
+        const pole = new THREE.Mesh(poleGeo, poleMat);
+        pole.position.set(x, 2.1, z);
+        root.add(pole);
+
+        const lampColor = level.neonNight ? 0xa855f7 : 0x22d3ee;
+        const lamp = new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 12, 10),
+          new THREE.MeshLambertMaterial({ color: lampColor, emissive: lampColor, emissiveIntensity: 2.0 })
+        );
+        lamp.position.set(x, 4.3, z);
+        root.add(lamp);
+
+        const glow = new THREE.PointLight(lampColor, 1.2, 18, 2);
+        glow.position.set(x, 4.2, z);
+        root.add(glow);
+      }
     }
   }
 
@@ -132,10 +199,10 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
 
     const grass = new THREE.Mesh(
       new THREE.PlaneGeometry(600, 600),
-      new THREE.MeshLambertMaterial({ color: level.ice ? 0xe8f4fb : level.night ? 0x2e4a28 : level.desert ? 0xe8c979 : 0x8bc34a })
+      new THREE.MeshLambertMaterial({ color: level.snow ? 0xf4f9fc : level.ice ? 0xe8f4fb : level.construction ? 0xb59a63 : level.night ? 0x2e4a28 : level.desert ? 0xe8c979 : 0x8bc34a })
     );
     grass.rotation.x = -Math.PI / 2;
-    grass.position.y = -0.02;
+    grass.position.y = -0.5;
     grass.receiveShadow = true;
     root.add(grass);
 
@@ -278,7 +345,9 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
 
 export function buildLevel(scene, world, groundMat, level) {
   const collidables = [];
+  removePrevLevelGroup();
   const root = new THREE.Group();
+  currentLevelGroup = root;
   scene.add(root);
   const roadWidth = level.roadWidth;
 
@@ -339,10 +408,10 @@ export function buildLevel(scene, world, groundMat, level) {
 
   const finishLine = new THREE.Mesh(
     new THREE.PlaneGeometry(roadWidth, 1.2),
-    new THREE.MeshLambertMaterial({ color: 0xffffff })
+    new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
   );
   finishLine.rotation.x = -Math.PI / 2;
-  finishLine.position.set(0, roadYFor(level) + 0.02, archZ);
+  finishLine.position.set(0, roadYFor(level) + 0.06, archZ);
   root.add(finishLine);
 
   return {
@@ -350,6 +419,7 @@ export function buildLevel(scene, world, groundMat, level) {
     sun,
     dispose() {
       scene.remove(root);
+      if (currentLevelGroup === root) currentLevelGroup = null;
       for (const body of worldBodies) world.removeBody(body);
       root.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
@@ -367,7 +437,7 @@ export function buildLevel(scene, world, groundMat, level) {
   };
 }
 
-function roadYFor(level) { return level.bridge ? 0.01 : 0; }
+function roadYFor(level) { return level.bridge ? 0.01 : -0.02; }
 
 export class ConfettiBurst {
   constructor(scene, origin, count = 65) {
@@ -440,7 +510,9 @@ export class EndlessRoad {
     this.groundMat = groundMat;
     this.rng = createRng(seed);
     this.segments = [];
+    removePrevLevelGroup();
     this.root = new THREE.Group();
+    currentLevelGroup = this.root;
     scene.add(this.root);
 
     const skyColor = new THREE.Color(0x9fd8ff);
@@ -518,6 +590,7 @@ export class EndlessRoad {
 
   dispose() {
     this.scene.remove(this.root);
+    if (currentLevelGroup === this.root) currentLevelGroup = null;
     for (const seg of this.segments) {
       for (const body of seg.worldBodies) this.world.removeBody(body);
       seg.root.traverse((obj) => {

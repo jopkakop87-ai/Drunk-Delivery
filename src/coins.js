@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createRng } from './obstacles.js';
+import { saveProgressToDesktop } from './skins.js';
 
 const COINS_KEY = 'drunkdelivery-coins';
 
@@ -12,9 +13,19 @@ export function getCoins() {
   }
 }
 
+export function syncCoinsFromStorage() {
+  const current = getCoins();
+  try {
+    const el = document.getElementById('coins-counter');
+    if (el) el.textContent = `🪙 ${current}`;
+  } catch (e) {}
+  return current;
+}
+
 export function addCoins(amount) {
   const sum = getCoins() + Math.max(0, amount | 0);
   localStorage.setItem(COINS_KEY, String(sum));
+  saveProgressToDesktop();
   return sum;
 }
 
@@ -23,6 +34,7 @@ export function spendCoins(amount) {
   const current = getCoins();
   if (current < cost) return false;
   localStorage.setItem(COINS_KEY, String(current - cost));
+  saveProgressToDesktop();
   return true;
 }
 

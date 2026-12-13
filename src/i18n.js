@@ -42,6 +42,16 @@ const EXACT = {
   'Уровень 7: Дикий Запад': 'Level 7: Wild West',
   'Дикий Запад': 'Wild West',
   'Кибер-город': 'Cyber City',
+
+  'Стройплощадка': 'Construction Site',
+  'Ночной неон': 'Neon Night',
+  'Зимний гололёд': 'Winter Black Ice',
+  'Кибер-магистраль': 'Cyber Highway',
+
+  '🕳️ Яма! Коробка потеряна': '🕳️ Pit! Box lost',
+  '⚡ БУСТ!': '⚡ BOOST!',
+  'Мешки цемента': 'Cement Bags',
+  'Неоновая газировка': 'Neon Soda',
   'Босс-курьер обогнал тебя!': 'The Cyber Boss beat you to the finish!',
   'Бесконечный режим': 'Endless Mode',
 
@@ -151,6 +161,11 @@ const EXACT = {
   'Магазин': 'Shop',
   'Улучшения': 'Upgrades',
   'Шапки': 'Hats',
+  'Костюмы': 'Outfits',
+  'Стандартный': 'Standard Outfit',
+  'Кибер-неон': 'Cyber Neon',
+  'Пожарный': 'Firefighter',
+  'Космонавт': 'Astronaut',
   'Купить': 'Buy',
   'Куплено': 'Owned',
   'Надеть': 'Equip',
@@ -206,6 +221,14 @@ const EXACT = {
   'Трамплин-парк': 'Ramp Park',
   'Нужно 10 звёзд, чтобы открыть Трамплин-парк!': 'Earn 10 stars to unlock Ramp Park!',
   'Очки трюков': 'Stunt Score',
+
+  'Колесо удачи': 'Lucky Wheel',
+  'Крутить бесплатно! 🎁': 'Spin Free! 🎁',
+  'Крутить за 40 🪙': 'Spin for 40 🪙',
+  'Недостаточно монет!': 'Not enough coins!',
+  '🎉 Поздравляем!': '🎉 Congratulations!',
+
+  'Секретная золотая посылка найдена! +50 🪙': 'Secret Golden Parcel found! +50 🪙',
 };
 
 const PATTERNS = [

@@ -1,4 +1,4 @@
-import { saveProgressToDesktop } from './skins.js';
+import { saveProgressToDesktop, OUTFITS, loadOwnedOutfitIds, loadSelectedOutfitId, buyOutfit, selectOutfit } from './skins.js';
 import { getCoins, spendCoins } from './coins.js';
 import { i18n } from './i18n.js';
 
@@ -84,7 +84,7 @@ export function openShopModal({ onUpdate, onBack }) {
   Object.assign(tabsRow.style, { display: 'flex', gap: '8px' });
   let activeTab = 'upgrades';
   const tabBtns = [];
-  for (const [id, label] of [['upgrades', 'Улучшения'], ['hats', 'Шапки']]) {
+  for (const [id, label] of [['upgrades', 'Улучшения'], ['hats', 'Шапки'], ['outfits', 'Костюмы']]) {
     const btn = document.createElement('button');
     btn.textContent = i18n.translate(label);
     Object.assign(btn.style, { flex: '1', padding: '10px 20px', border: 'none', borderRadius: '8px', background: id === activeTab ? '#ffb703' : '#e0e0e0', fontWeight: 'bold', cursor: 'pointer' });
@@ -142,7 +142,7 @@ export function openShopModal({ onUpdate, onBack }) {
         card.appendChild(btn);
         content.appendChild(card);
       }
-    } else {
+    } else if (activeTab === 'hats') {
       const hats = [
         { id: 'none', name: 'Без шапки', emoji: '🚫' },
         { id: 'chef', name: 'Повар', emoji: '👨‍🍳', cost: 40 },
@@ -186,6 +186,59 @@ export function openShopModal({ onUpdate, onBack }) {
             }
           });
         }
+        card.appendChild(info);
+        if (btn.textContent) card.appendChild(btn);
+        content.appendChild(card);
+      }
+    } else {
+      const SHOP_OUTFIT_REPLACEMENTS = [
+        { match: /ninja/i, id: 'firefighter', name: 'Пожарный', emoji: '🚒', cost: 250, jacket: 0xd62828, pants: 0xffb703 },
+        { match: /vip|golden/i, id: 'astronaut', name: 'Космонавт', emoji: '🧑‍🚀', cost: 500, jacket: 0xffffff, pants: 0x1fb8c4 },
+      ];
+      const outfits = OUTFITS.map((o) => {
+        const key = `${o.id} ${o.name}`;
+        const rep = SHOP_OUTFIT_REPLACEMENTS.find((r) => r.match.test(key));
+        return rep ? { ...o, name: rep.name, emoji: rep.emoji, jacket: rep.jacket, pants: rep.pants } : o;
+      });
+      const owned = loadOwnedOutfitIds();
+      const selected = loadSelectedOutfitId();
+      for (const o of outfits) {
+        const card = document.createElement('div');
+        Object.assign(card.style, { background: '#f9fafb', borderRadius: '12px', padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' });
+        const swatch = document.createElement('div');
+        Object.assign(swatch.style, { width: '36px', height: '36px', borderRadius: '8px', flexShrink: '0', background: `linear-gradient(135deg, #${o.jacket.toString(16).padStart(6, '0')} 50%, #${o.pants.toString(16).padStart(6, '0')} 50%)` });
+        const info = document.createElement('div');
+        Object.assign(info.style, { flex: '1' });
+        info.innerHTML = `<div style="font-size: 20px; font-weight: bold;">${o.emoji} ${i18n.translate(o.name)}</div>`;
+        const btn = document.createElement('button');
+        if (selected === o.id) {
+          btn.textContent = i18n.translate('Надето');
+          Object.assign(btn.style, { background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+        } else if (owned.includes(o.id)) {
+          btn.textContent = i18n.translate('Надеть');
+          Object.assign(btn.style, { background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+          btn.addEventListener('click', () => {
+            selectOutfit(o.id);
+            render();
+            onUpdate?.();
+          });
+        } else if (o.cost) {
+          btn.textContent = i18n.translate(`Купить (${o.cost})`);
+          Object.assign(btn.style, { background: '#ffb703', color: '#1f2937', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+          btn.addEventListener('click', () => {
+            if (spendCoins(o.cost)) {
+              buyOutfit(o.id);
+              selectOutfit(o.id);
+              saveShopData(loadShopData());
+              refreshBalance();
+              render();
+              onUpdate?.();
+            } else {
+              alert(i18n.translate('Недостаточно монет'));
+            }
+          });
+        }
+        card.appendChild(swatch);
         card.appendChild(info);
         if (btn.textContent) card.appendChild(btn);
         content.appendChild(card);

@@ -8,7 +8,8 @@ import { PizzaStack, WatermelonStack, AquariumStack, FireworkStack } from './piz
 import { Obstacles } from './obstacles.js';
 import { CityDecor } from './city.js';
 import { EnergyPickups } from './energy.js';
-import { CoinPickups, getCoins, addCoins } from './coins.js';
+import { CoinPickups, getCoins, addCoins, syncCoinsFromStorage } from './coins.js';
+import { PowerupManager } from './powerups.js';
 import { Pigeons } from './pigeons.js';
 import { WeatherSystem } from './weather.js';
 import { Input } from './input.js';
@@ -26,14 +27,15 @@ import { getShopBonuses, syncShopFromDesktop, openShopModal } from './shop.js';
 import { unlockAchievement, loadAchievementsFromDesktop, openAchievementsModal } from './achievements.js';
 import { CyberBoss } from './cyber_boss.js';
 import { RampParkMode } from './ramp_park.js';
+import { SecretManager } from './secrets.js';
 
 if (i18n.lang === 'en') {
   document.documentElement.lang = 'en';
 }
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 500);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 600);
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
@@ -44,6 +46,19 @@ document.body.appendChild(renderer.domElement);
 
 const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.55);
 scene.add(hemiLight);
+
+function applyLevelAmbient(level) {
+  const nightLevel = level && (level.night || level.cyber || level.neonNight);
+  if (!endlessMode && nightLevel) {
+    hemiLight.color.set(0x6366f1);
+    hemiLight.groundColor.set(0x0a0e1a);
+    hemiLight.intensity = 0.35;
+  } else {
+    hemiLight.color.set(0xdbeafe);
+    hemiLight.groundColor.set(0x3f6212);
+    hemiLight.intensity = 0.55;
+  }
+}
 
 const trailParticles = [];
 let lastTrailSpawn = 0;
@@ -131,6 +146,8 @@ const { world, groundMat } = createWorld();
 const input = new Input();
 const audio = new GameAudio();
 let courier, pizzaStack, obstacles, levelBuild, decor, energy, coinsPickups, pigeons, cam;
+let powerups = null;
+let secrets = null;
 let cyberBoss = null;
 let weather = null;
 let gameOver = false;
@@ -141,6 +158,8 @@ let trampolineCooldown = 0;
 let manholeCooldown = 0;
 let dogCooldown = 0;
 let tumbleweedCooldown = 0;
+let pitCooldown = 0;
+let boostPadTime = 0;
 let skateTime = 0;
 let magnetTime = 0;
 let skateMesh = null;
@@ -172,6 +191,7 @@ let coopExtras = null;
 // Ramp Park mode state
 let rampPark = null;
 let stuntScore = 0;
+let levelCoinsEarned = 0;
 const EMOTES = ['Помоги! 🆘', 'Гонка! 🏁', 'Осторожно! ⚠️', 'Ха-ха! 😂'];
 
 function toggleRope() {
@@ -255,7 +275,9 @@ async function loadProgressFromDesktop() {
 
     let all;
     try { all = JSON.parse(localStorage.getItem('drunkdelivery-settings')) || {}; } catch (e) { all = {}; }
-    Object.assign(all, data);
+    for (const [key, value] of Object.entries(data)) {
+      if (value !== undefined) all[key] = value;
+    }
 
     const best = parseFloat(data.endlessBest);
     if (Number.isFinite(best) && best > 0) {
@@ -268,7 +290,7 @@ async function loadProgressFromDesktop() {
     const maxLevel = parseInt(data.maxLevel, 10);
     if (Number.isFinite(maxLevel) && maxLevel > 0) {
       localStorage.setItem('drunkdelivery-levels-cleared', String(Math.max(getLevelsCleared(), maxLevel)));
-      all.maxLevel = maxLevel;
+      all.maxLevel = Math.max(all.maxLevel ?? 0, maxLevel);
     }
 
     const skinId = data.selectedSkin;
@@ -286,13 +308,57 @@ async function loadProgressFromDesktop() {
 
     const coins = parseInt(data.coins, 10);
     if (Number.isFinite(coins) && coins >= 0) {
-      localStorage.setItem('drunkdelivery-coins', String(coins));
-      all.coins = coins;
+      const mergedCoins = Math.max(getCoins(), coins);
+      localStorage.setItem('drunkdelivery-coins', String(mergedCoins));
+      all.coins = mergedCoins;
       ui.setCoins(getCoins());
+    }
+
+    if (data.stars && typeof data.stars === 'object') {
+      let localStars = {};
+      try { localStars = JSON.parse(localStorage.getItem('drunkdelivery-stars')) || {}; } catch (e) {}
+      for (const [lvl, val] of Object.entries(data.stars)) {
+        const v = parseInt(val, 10);
+        if (!Number.isFinite(v)) continue;
+        localStars[lvl] = Math.max(parseInt(localStars[lvl], 10) || 0, v);
+      }
+      localStorage.setItem('drunkdelivery-stars', JSON.stringify(localStars));
+      all.stars = localStars;
+    }
+
+    syncCoinsFromStorage();
+
+    const wheelState = data.wheelState;
+    if (wheelState && typeof wheelState === 'object') {
+      const todayKey = new Date().toDateString();
+      let count = parseInt(wheelState.count, 10);
+      if (!Number.isFinite(count) || count < 0) count = 0;
+      if (count > 3) count = 3;
+      const restored = { date: typeof wheelState.date === 'string' ? wheelState.date : todayKey, count };
+      let localWheel = null;
+      try { localWheel = JSON.parse(localStorage.getItem('drunkdelivery-wheel-state')); } catch (e) {}
+      if (localWheel && typeof localWheel === 'object') {
+        const localCount = parseInt(localWheel.count, 10);
+        const keepLocal = Number.isFinite(localCount) && localCount > count;
+        if (keepLocal) restored.count = Math.min(3, localCount);
+      }
+      localStorage.setItem('drunkdelivery-wheel-state', JSON.stringify(restored));
+      all.wheelState = restored;
     }
 
     if (Array.isArray(data.achievements)) {
       loadAchievementsFromDesktop(data.achievements);
+    }
+
+    if (Array.isArray(data.secrets) && data.secrets.length > 0) {
+      const valid = data.secrets.filter((i) => Number.isInteger(i) && i >= 0 && i <= 11);
+      if (valid.length > 0) {
+        let localSecrets = [];
+        try { localSecrets = JSON.parse(localStorage.getItem('drunkdelivery-secrets')); } catch (e) {}
+        if (!Array.isArray(localSecrets)) localSecrets = [];
+        const merged = Array.from(new Set([...localSecrets, ...valid]));
+        localStorage.setItem('drunkdelivery-secrets', JSON.stringify(merged));
+      }
     }
 
     syncShopFromDesktop(data);
@@ -508,6 +574,17 @@ function startLevel(index) {
   ui.hideOverlays();
 
   levelBuild = buildLevel(scene, world, groundMat, level);
+  if (level.night || level.cyber || level.neonNight) {
+    hemiLight.color.set(0x6366f1);
+    hemiLight.groundColor.set(0x0a0e1a);
+    hemiLight.intensity = 0.35;
+    if (levelBuild?.sun) {
+      levelBuild.sun.color.set(0x6366f1);
+      levelBuild.sun.intensity = 0.45;
+    }
+  } else {
+    applyLevelAmbient(level);
+  }
   finishStart(level, false);
 }
 
@@ -522,6 +599,7 @@ function startEndless() {
 
   const theme = LEVELS[0];
   endlessRoad = new EndlessRoad(scene, world, groundMat, `endless-${Date.now()}`);
+  applyLevelAmbient(theme);
   finishStart(theme, true);
 }
 
@@ -537,6 +615,7 @@ function startRampPark() {
   ui.hideOverlays();
 
   stuntScore = 0;
+  levelCoinsEarned = 0;
   rampPark = new RampParkMode(scene, world);
 
   courier = new Courier(scene, world);
@@ -615,6 +694,17 @@ function finishStart(level, endless) {
   coinsPickups = new CoinPickups(scene, ROAD_LENGTH, worldSeed + `-coins`);
   pigeons = new Pigeons(scene, ROAD_LENGTH, level);
 
+  if (!powerups) powerups = new PowerupManager(scene);
+  powerups.spawnForLevel(ROAD_LENGTH);
+
+  if (endless || rampPark) {
+    secrets?.clear();
+    secrets = null;
+  } else {
+    if (!secrets) secrets = new SecretManager(scene);
+    secrets.spawnForLevel(currentLevelIndex, ROAD_LENGTH);
+  }
+
   if (!weather) {
     weather = new WeatherSystem(scene, courier.group);
   } else {
@@ -623,18 +713,21 @@ function finishStart(level, endless) {
 
   cyberBoss = null;
   if (level.cyber && !endless) {
-    cyberBoss = new CyberBoss(scene, ROAD_LENGTH);
+    cyberBoss = new CyberBoss(scene, ROAD_LENGTH, level);
   }
   ui.showRaceProgressBar(!!cyberBoss);
 
   gameOver = false;
   audio.setGameOverScreen(false);
   startTime = performance.now();
+  levelCoinsEarned = 0;
   bananaCooldown = 0;
   trampolineCooldown = 0;
   manholeCooldown = 0;
   dogCooldown = 0;
   tumbleweedCooldown = 0;
+  pitCooldown = 0;
+  boostPadTime = 0;
   skateTime = 0;
   magnetTime = 0;
   removeSkateMesh();
@@ -686,10 +779,13 @@ function buildSkateMesh() {
 }
 
 function clearLevel() {
+  applyLevelAmbient(null);
   if (confetti) { confetti.dispose(); confetti = null; }
   slowMoTime = 0;
   pendingLose = false;
   if (rampPark) { rampPark.dispose(); rampPark = null; stuntScore = 0; }
+  if (levelBuild) { levelBuild.dispose(); levelBuild = null; }
+  if (endlessRoad) { endlessRoad.dispose(); endlessRoad = null; }
   if (!courier) return;
   if (pizzaStack) { pizzaStack.dispose(); pizzaStack = null; }
   if (obstacles) { obstacles.dispose(); obstacles = null; }
@@ -698,9 +794,9 @@ function clearLevel() {
   if (coinsPickups) { coinsPickups.dispose(); coinsPickups = null; }
   if (pigeons) { pigeons.dispose(); pigeons = null; }
   if (cyberBoss) { cyberBoss.dispose(); cyberBoss = null; }
+  if (powerups) { powerups.clear(); ui.updateRoadPowerups({}); }
+  secrets?.clear();
   removeSkateMesh();
-  if (levelBuild) { levelBuild.dispose(); levelBuild = null; }
-  if (endlessRoad) { endlessRoad.dispose(); endlessRoad = null; }
   scene.remove(courier.group);
   world.removeBody(courier.physicsBody);
 }
@@ -721,9 +817,18 @@ function endGame(won) {
     const remaining = pizzaStack ? pizzaStack.remaining : 0;
     const total = pizzaStack ? pizzaStack.total : 4;
     markLevelCleared(currentLevelIndex);
+    const unlockedLevel = Math.max(getLevelsCleared(), currentLevelIndex + 1);
+    localStorage.setItem('drunkdelivery-levels-cleared', String(unlockedLevel));
     const stars = remaining === total ? 3 : (remaining >= Math.ceil(total / 2) ? 2 : 1); saveLevelStars(currentLevelIndex, stars);
-    addCoins(10 * remaining);
+    const deliveryBonus = 10 * remaining;
+    const totalEarnedCoins = levelCoinsEarned + deliveryBonus;
+    if (deliveryBonus > 0) {
+      addCoins(deliveryBonus);
+    } else if (levelCoinsEarned > getCoins()) {
+      addCoins(levelCoinsEarned - getCoins());
+    }
     ui.setCoins(getCoins());
+    saveProgressToDesktop({ coins: getCoins() });
     unlockAchievement('first_win');
     if (stars === 3) unlockAchievement('three_stars');
     if (LEVELS[currentLevelIndex].cyber || currentLevelIndex === 7) unlockAchievement('beat_cyber_boss');
@@ -842,7 +947,7 @@ function animate() {
 
     if (skateTime > 0) {
       const baseSpeed = courier.energyTime > 0 ? 9 : 5.5;
-      const moveSpeed = baseSpeed * 1.45;
+      const moveSpeed = baseSpeed * 1.45 * powerups.getSpeedMultiplier();
       const v = courier.physicsBody.velocity;
       const hv = Math.hypot(v.x, v.z);
       if (hv > 0.001 && hv < moveSpeed) {
@@ -891,13 +996,17 @@ function animate() {
       courier.applyKnockback(0, 0, 0, 0.5);
       cam.shake(1.0, 0.6);
       audio.noise(0.3, { filterType: 'lowpass', freq: 400, slideTo: 90, volume: 0.3 });
-      for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
-        const box = pizzaStack.boxes[i];
-        if (!box.alive) continue;
-        pizzaStack.dropBox(box);
-        break;
+      if (powerups?.hasShield()) {
+        ui.flashBuff(i18n.translate('🛡️ Щит спас груз!'));
+      } else {
+        for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
+          const box = pizzaStack.boxes[i];
+          if (!box.alive) continue;
+          pizzaStack.dropBox(box);
+          break;
+        }
+        ui.flashBuff('🕳️ Люк! Коробка потеряна');
       }
-      ui.flashBuff('🕳️ Люк! Коробка потеряна');
       unlockAchievement('manhole_fail');
     }
 
@@ -925,6 +1034,38 @@ function animate() {
       courier.applyKnockback(side * 6, 3, 4, 0.5);
       cam.shake(0.5, 0.35);
       audio.noise(0.2, { filterType: 'lowpass', freq: 500, slideTo: 150, volume: 0.22 });
+    }
+
+    pitCooldown -= dt;
+    if (pitCooldown <= 0 && courier.grounded && obstacles?.checkPit(courier.position)) {
+      pitCooldown = 2;
+      courier.physicsBody.velocity.y = -4;
+      courier.applyKnockback(0, 5.5, 3.5, 0.5);
+      cam.shake(0.9, 0.5);
+      audio.noise(0.3, { filterType: 'lowpass', freq: 350, slideTo: 80, volume: 0.28 });
+      if (powerups?.hasShield()) {
+        ui.flashBuff(i18n.translate('🛡️ Щит спас груз от ямы!'));
+      } else {
+        for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
+          const box = pizzaStack.boxes[i];
+          if (!box.alive) continue;
+          pizzaStack.dropBox(box);
+          break;
+        }
+        ui.flashBuff(i18n.translate('🕳️ Яма! Коробка потеряна'));
+      }
+    }
+
+    boostPadTime -= dt;
+    if (obstacles?.checkBoostPad(courier.position)) {
+      if (boostPadTime <= 0) {
+        const v = courier.physicsBody.velocity;
+        const dirZ = -1;
+        v.z += dirZ * 6;
+        audio.tone(520, 0.3, { type: 'sawtooth', slideTo: 1400, volume: 0.2 });
+        ui.flashBuff(i18n.translate('⚡ БУСТ!'));
+      }
+      boostPadTime = 0.8;
     }
 
     if (wasAirborne && courier.grounded) {
@@ -989,12 +1130,40 @@ function animate() {
       }
     }
 
+    if (powerups) {
+      const activeEffects = powerups.update(
+        dt,
+        courier.physicsBody.position,
+        coinsPickups ? coinsPickups.items.filter((it) => !it.taken) : [],
+        (type) => {
+          if (type === 'magnet') audio.tone(392, 0.25, { type: 'triangle', slideTo: 784, volume: 0.18 });
+          else if (type === 'shield') audio.tone(523, 0.3, { type: 'sine', slideTo: 1046, volume: 0.2 });
+          else if (type === 'jetpack') audio.tone(220, 0.3, { type: 'sawtooth', slideTo: 880, volume: 0.18 });
+          ui.flashBuff(i18n.translate({ magnet: '🧲 Магнит монет! 8 секунд', shield: '🛡️ Щит! Груз под защитой, 6 секунд', jetpack: '🚀 Супер-скорость! 3.5 секунд' }[type] || ''));
+        }
+      );
+
+      const speedMult = powerups.getSpeedMultiplier();
+      if (speedMult > 1) {
+        const v = courier.physicsBody.velocity;
+        const hv = Math.hypot(v.x, v.z);
+        const targetSpeed = (courier.energyTime > 0 ? 9 : 5.5) * speedMult;
+        if (hv > 0.3 && hv < targetSpeed) {
+          const k = Math.min(targetSpeed / hv, MAX_HORIZONTAL_SPEED / hv);
+          v.x *= k;
+          v.z *= k;
+        }
+      }
+
+      ui.updateRoadPowerups(activeEffects);
+    }
+
     ui.updatePowerUps(skateTime, magnetTime);
 
     for (const box of (pigeons?.checkHits(pizzaStack?.boxes || []) || [])) {
       if (!box.alive) continue;
       pigeons.knockBox(box);
-      pizzaStack.dropBox(box);
+      if (!powerups?.hasShield()) pizzaStack.dropBox(box);
       cam.shake(0.3, 0.25);
       audio.pigeonFlap();
     }
@@ -1042,15 +1211,19 @@ function animate() {
       }
       if (courier.grounded && cyberBoss.checkDiscCollision(courier.physicsBody.position)) {
         courier.applyKnockback(0, 5, 7, 0.4);
-        for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
-          const box = pizzaStack.boxes[i];
-          if (!box.alive) continue;
-          pizzaStack.dropBox(box);
-          break;
-        }
         cam.shake(0.6, 0.4);
         audio.tone(200, 0.35, { type: 'sawtooth', slideTo: 60, volume: 0.25 });
-        ui.flashBuff('💿 Энерго-диск! Коробка потеряна');
+        if (powerups?.hasShield()) {
+          ui.flashBuff(i18n.translate('🛡️ Щит отразил энерго-диск!'));
+        } else {
+          for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
+            const box = pizzaStack.boxes[i];
+            if (!box.alive) continue;
+            pizzaStack.dropBox(box);
+            break;
+          }
+          ui.flashBuff('💿 Энерго-диск! Коробка потеряна');
+        }
       }
       if (!gameOver && cyberBoss.finished) {
         ui.flashBuff(i18n.translate('Босс-курьер обогнал тебя!'));
@@ -1062,8 +1235,18 @@ function animate() {
     coinsPickups?.update(dt);
     if (coinsPickups?.checkPickup(courier.physicsBody.position)) {
       addCoins(1);
+      levelCoinsEarned += 1;
       ui.setCoins(getCoins());
+      saveProgressToDesktop();
       audio.coinSound();
+    }
+    if (secrets) {
+      secrets.update(dt, courier.physicsBody.position, () => {
+        ui.setCoins(getCoins());
+        saveProgressToDesktop();
+        audio.coinSound();
+        ui.flashBuff(i18n.translate('Секретная золотая посылка найдена! +50 🪙'));
+      });
     }
     pigeons?.update(dt, courier.physicsBody.position);
 
@@ -1072,6 +1255,7 @@ function animate() {
         stuntScore += 100;
         addCoins(2);
         ui.setCoins(getCoins());
+        saveProgressToDesktop();
         audio.coinSound();
         ui.flashBuff(`${i18n.translate('Очки трюков')}: +100`);
       });

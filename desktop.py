@@ -15,6 +15,8 @@ try:
 except ImportError:
     websockets = None
 
+DEV_MODE = True
+
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/jopkakop87-ai/Drunk-Delivery/main/version.json"
 
 
@@ -36,6 +38,8 @@ def resource_path(rel_path):
 
 
 def ensure_game_data():
+    if DEV_MODE:
+        return
     bundled = resource_path("dist")
     if not os.path.isdir(GAME_DATA_DIR):
         shutil.copytree(bundled, GAME_DATA_DIR)
@@ -50,6 +54,8 @@ def read_local_version():
 
 
 def apply_update(url):
+    if DEV_MODE:
+        return
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "DrunkDeliveryUpdater"})
         with urllib.request.urlopen(req, timeout=4) as resp:
@@ -87,6 +93,8 @@ def apply_update(url):
 
 
 def start_update_thread():
+    if DEV_MODE:
+        return
     if not UPDATE_VERSION_URL:
         return
     threading.Thread(target=apply_update, args=(UPDATE_VERSION_URL,), daemon=True).start()
@@ -102,7 +110,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 MP_PORT = 8080
-HTTP_PORT = 18080
+HTTP_PORT = 18923
 MAX_PLAYERS_PER_ROOM = 2
 ROOM_ID_RE = re.compile(r"^[A-Z0-9]{4}$")
 
@@ -308,29 +316,86 @@ def create_http_server():
     return server, server.server_address[1]
 
 
-SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
+APP_DIR_FILE = os.path.join(APP_DIR, "settings.json")
+PROGRESS_FILE = os.path.join(APP_DIR, "progress.json")
+
+
+def _read_json_file(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def load_progress():
+    settings_data = _read_json_file(APP_DIR_FILE)
+    progress_data = _read_json_file(PROGRESS_FILE)
+    merged = dict(settings_data)
+    merged.update(progress_data)
+    return merged
+
+
+def save_progress_file(data):
+    ok = False
+    try:
+        current = load_progress()
+        current.update(data)
+        with open(PROGRESS_FILE, "w", encoding="utf-8") as f:
+            json.dump(current, f, ensure_ascii=False, indent=2)
+        ok = True
+    except (OSError, ValueError):
+        pass
+    if isinstance(data, dict):
+        for key in ("coins", "stars"):
+            if key not in data:
+                continue
+            settings_data = _read_json_file(APP_DIR_FILE)
+            settings_val = settings_data.get(key)
+            new_val = data[key]
+            try:
+                merged_val = max(int(settings_val), int(new_val))
+            except (TypeError, ValueError):
+                merged_val = new_val if isinstance(new_val, (int, float)) else settings_val
+            settings_data[key] = merged_val
+            try:
+                with open(APP_DIR_FILE, "w", encoding="utf-8") as f:
+                    json.dump(settings_data, f, ensure_ascii=False, indent=2)
+            except OSError:
+                pass
+    return ok
 
 
 class Api:
     def load_settings(self):
-        try:
-            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                return data
-        except (OSError, ValueError):
-            pass
-        return {}
+        data = _read_json_file(APP_DIR_FILE)
+        progress_data = _read_json_file(PROGRESS_FILE)
+        for key in ("coins", "stars"):
+            if key in progress_data:
+                data[key] = progress_data[key]
+        return data
+
+    def load_progress(self):
+        return load_progress()
+
+    def save_progress(self, data):
+        return save_progress_file(data)
 
     def save_settings(self, data):
         try:
             if not isinstance(data, dict):
                 return False
-            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
+            with open(APP_DIR_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
             return True
         except OSError:
             return False
+
+    def _write_settings(self, data):
+        return self.save_settings(data)
 
 
 def main():
@@ -361,7 +426,7 @@ def main():
             "Drunk Delivery Simulator", url, width=1280, height=720, maximized=True,
             js_api=api
         )
-    webview.start()
+    webview.start(http_port=18923)
 
 
 if __name__ == "__main__":

@@ -10,10 +10,33 @@ export class CityDecor {
     scene.add(this.group);
     this.spectators = [];
     this.lampsOn = !!config.night;
+    this.neon = !!config.neonNight;
+    this.snowy = !!config.snow;
 
     const roadLen = config.roadLength;
     const fenceX = config.fenceX;
     if (config.bridge) return;
+
+    if (config.construction) {
+      this.buildConstructionZone(roadLen, fenceX);
+      for (let z = 4; z > -roadLen - 10; z -= 20) {
+        this.buildLamp(-(config.roadWidth / 2 + 3), z);
+      }
+      return;
+    }
+
+    if (this.neon) {
+      let signZ = 0;
+      const neonColors = [0xff4081, 0x00e5ff, 0x76ff03, 0xffea00];
+      while (signZ > -roadLen - 12) {
+        for (const side of [-1, 1]) {
+          if (Math.random() < 0.8) {
+            this.buildNeonSign(side * (fenceX + 4), signZ, neonColors);
+          }
+        }
+        signZ -= 10 + Math.random() * 6;
+      }
+    }
 
     let houseZ = 2;
     while (houseZ > -roadLen - 15) {
@@ -42,6 +65,92 @@ export class CityDecor {
         if (Math.random() < 0.7) this.buildSpectator(swX + (Math.random() - 0.5), z + Math.random() * 3);
       }
     }
+  }
+
+  buildConstructionZone(roadLen, fenceX) {
+    const dirtMat = new THREE.MeshLambertMaterial({ color: 0xa0824f });
+    const craneMat = new THREE.MeshLambertMaterial({ color: 0xfdd835 });
+    const stripeMat = new THREE.MeshLambertMaterial({ color: 0x212121 });
+
+    let z = -4;
+    while (z > -roadLen - 12) {
+      for (const side of [-1, 1]) {
+        if (Math.random() < 0.65) {
+          const px = side * (fenceX + 3 + Math.random() * 4);
+          const pile = new THREE.Mesh(
+            new THREE.ConeGeometry(1.6 + Math.random(), 1.2 + Math.random() * 0.8, 9),
+            dirtMat
+          );
+          pile.position.set(px, 0.7, z);
+          pile.castShadow = true;
+          this.group.add(pile);
+
+          if (Math.random() < 0.35) {
+            const craneGroup = new THREE.Group();
+            const mast = new THREE.Mesh(new THREE.BoxGeometry(0.6, 9, 0.6), craneMat);
+            mast.position.y = 4.5;
+            mast.castShadow = true;
+            craneGroup.add(mast);
+            const jib = new THREE.Mesh(new THREE.BoxGeometry(7, 0.45, 0.45), craneMat);
+            jib.position.set(-2.6, 8.9, 0);
+            jib.castShadow = true;
+            craneGroup.add(jib);
+            const counterJib = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.4, 0.4), stripeMat);
+            counterJib.position.set(1.3, 8.9, 0);
+            craneGroup.add(counterJib);
+            const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3, 5), stripeMat);
+            cable.position.set(-5.4, 7.4, 0);
+            craneGroup.add(cable);
+            craneGroup.position.set(px + side * 2, 0, z - 3);
+            this.group.add(craneGroup);
+          }
+        }
+
+        if (Math.random() < 0.8) {
+          const fx = side * (fenceX + 1.2);
+          for (let fz = 0; fz < 4; fz++) {
+            const panel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.1, 2), dirtMat.clone());
+            panel.material.color.setHex(fz % 2 ? 0xff8f00 : 0xffffff);
+            panel.position.set(fx, 0.55, z - fz * 2);
+            this.group.add(panel);
+          }
+        }
+      }
+      z -= 14 + Math.random() * 6;
+    }
+
+    for (let i = 0; i < 8; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const bx = side * (fenceX + 2 + Math.random() * 6);
+      const bz = -Math.random() * roadLen;
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.5, 0.5),
+        new THREE.MeshLambertMaterial({ color: 0x9e9e9e })
+      );
+      block.position.set(bx, 0.25, bz);
+      block.rotation.y = Math.random() * Math.PI;
+      block.castShadow = true;
+      this.group.add(block);
+    }
+  }
+
+  buildNeonSign(x, z, colors) {
+    const color = colors[(Math.random() * colors.length) | 0];
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x263238 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 5.4, 6), poleMat);
+    pole.position.set(x, 2.7, z);
+    this.group.add(pole);
+
+    const signMat = new THREE.MeshBasicMaterial({ color });
+    const w = 1.8 + Math.random() * 1.4;
+    const h = 0.9 + Math.random() * 0.6;
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.15, h, w), signMat);
+    sign.position.set(x, 4.8, z);
+    this.group.add(sign);
+
+    const light = new THREE.PointLight(color, 5, 12, 1.8);
+    light.position.set(x - Math.sign(x) * 0.8, 4.6, z);
+    this.group.add(light);
   }
 
   buildHouse(x, z) {
@@ -75,7 +184,7 @@ export class CityDecor {
 
     const winMat = new THREE.MeshLambertMaterial({
       color: this.lampsOn ? 0xffe082 : 0x81d4fa,
-      emissive: this.lampsOn ? 0x8a6d1a : 0x000000,
+      emissive: this.lampsOn ? (this.neon ? 0x7c4dff : 0x8a6d1a) : 0x000000,
     });
     for (const s of [-1, 1]) {
       const win = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.06), winMat);
@@ -87,11 +196,24 @@ export class CityDecor {
   buildTree(x, z) {
     const trunk = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.25, 1.4, 6),
-      new THREE.MeshLambertMaterial({ color: 0x795548 })
+      new THREE.MeshLambertMaterial({ color: this.snowy ? 0x5d4037 : 0x795548 })
     );
     trunk.position.set(x, 0.7, z);
     trunk.castShadow = true;
     this.group.add(trunk);
+
+    if (this.snowy) {
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(1.2 - i * 0.3, 1.3, 7),
+          new THREE.MeshLambertMaterial({ color: i % 2 ? 0xe8f4fb : 0xd6ebf5 })
+        );
+        cone.position.set(x, 1.5 + i * 0.85, z);
+        cone.castShadow = true;
+        this.group.add(cone);
+      }
+      return;
+    }
 
     if (Math.random() < 0.5) {
       const crown = new THREE.Mesh(

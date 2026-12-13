@@ -1,4 +1,5 @@
 import { i18n } from './i18n.js';
+import { openLuckyWheelModal } from './wheel.js';
 
 export class MainMenu {
   constructor({ audio, onStartSingleplayer, onStartEndless, onRampPark, onMultiplayer, onShop, onSettings, onAchievements, multiplayer }) {
@@ -49,6 +50,7 @@ export class MainMenu {
         <button id="btn-ramp-park">${i18n.translate('Трамплин-парк')}</button>
         <button id="btn-multiplayer">Multiplayer</button>
         <button id="btn-shop">Shop</button>
+        <button id="btn-wheel">${i18n.translate('Колесо удачи')}</button>
         <button id="btn-achievements">Achievements</button>
         <button id="btn-menu-settings">Settings</button>
       </div>`;
@@ -180,6 +182,11 @@ export class MainMenu {
     } else if (shopBtn) {
       shopBtn.style.display = 'none';
     }
+
+    card.querySelector('#btn-wheel').addEventListener('click', () => {
+      this.close();
+      openLuckyWheelModal({ onBack: () => this.open() });
+    });
 
     const achBtn = card.querySelector('#btn-achievements');
     if (achBtn && this.onAchievements) {

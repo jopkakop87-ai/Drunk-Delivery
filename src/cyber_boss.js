@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export class CyberBoss {
-  constructor(scene, roadLength) {
+  constructor(scene, roadLength, config = {}) {
     this.scene = scene;
     this.roadLength = roadLength;
     this.z = 0;
@@ -10,10 +10,10 @@ export class CyberBoss {
     this.traps = [];
     this.discs = [];
     this.particles = [];
-    this._discTimer = 2.8;
+    this._discTimer = config.boss2 ? 1.9 : 2.8;
     this.finished = false;
-    this.baseSpeed = 3.7;
-    this.nitroSpeed = 5.4;
+    this.baseSpeed = config.boss2 ? 4.6 : 3.7;
+    this.nitroSpeed = config.boss2 ? 6.6 : 5.4;
 
     const lanes = [-3.8, 0, 3.8];
     this.lanes = lanes;
@@ -22,7 +22,7 @@ export class CyberBoss {
 
     this._nitroActive = false;
     this._nitroLeft = 0;
-    this._nitroCooldown = 4.5;
+    this._nitroCooldown = config.boss2 ? 3.4 : 4.5;
     this._particleTimer = 0;
 
     this.runPhase = 0;

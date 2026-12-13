@@ -1,4 +1,6 @@
 import { i18n } from './i18n.js';
+import { getLevelsCleared } from './skins.js';
+import { isSecretFound } from './secrets.js';
 
 const STARS_KEY = 'drunkdelivery-stars';
 
@@ -24,6 +26,14 @@ export function saveLevelStars(levelIndex, stars) {
 export function getLevelStars(levelIndex) {
   return loadStars()[levelIndex] || 0;
 }
+
+const CARGO_LABELS = {
+  watermelon: 'Арбузы',
+  aquarium: 'Аквариум с рыбкой',
+  firework: 'Фейерверки',
+  cement: 'Мешки цемента',
+  neon_soda: 'Неоновая газировка',
+};
 
 function renderStars(count) {
   let out = '';
@@ -72,14 +82,19 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
   });
 
   const stars = loadStars();
+  const cleared = getLevelsCleared();
 
   levels.forEach((level, index) => {
+    const prevStars = stars[index - 1] || 0;
+    const locked = index > 0 && !(prevStars > 0 || index <= cleared);
+
     const cardEl = document.createElement('div');
     Object.assign(cardEl.style, {
-      background: '#f5f5f5',
+      background: locked ? '#e0e0e0' : '#f5f5f5',
       borderRadius: '12px',
       padding: '16px',
-      cursor: 'pointer',
+      cursor: locked ? 'not-allowed' : 'pointer',
+      opacity: locked ? '0.6' : '1',
       display: 'flex',
       flexDirection: 'column',
       gap: '8px',
@@ -87,7 +102,7 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
     });
 
     const num = document.createElement('div');
-    num.textContent = `${index + 1}`;
+    num.textContent = locked ? '🔒' : `${index + 1}`;
     Object.assign(num.style, {
       fontSize: '24px',
       fontWeight: 'bold',
@@ -104,9 +119,9 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
       textAlign: 'center',
     });
 
-    const cargoType = level.cargoType === 'watermelon' ? i18n.translate('Арбузы') : i18n.translate('Пицца');
+    const cargoLabel = CARGO_LABELS[level.cargoType] || 'Пицца';
     const cargoEl = document.createElement('div');
-    cargoEl.textContent = cargoType;
+    cargoEl.textContent = i18n.translate(cargoLabel);
     Object.assign(cargoEl.style, {
       fontSize: '13px',
       color: '#777',
@@ -128,7 +143,21 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
     cardEl.appendChild(cargoEl);
     cardEl.appendChild(starsEl);
 
+    if (isSecretFound(index)) {
+      const medal = document.createElement('div');
+      medal.textContent = '🏅';
+      Object.assign(medal.style, {
+        position: 'absolute',
+        top: '6px',
+        right: '8px',
+        fontSize: '18px',
+      });
+      cardEl.style.position = 'relative';
+      cardEl.appendChild(medal);
+    }
+
     cardEl.addEventListener('mouseenter', () => {
+      if (locked) return;
       cardEl.style.transform = 'translateY(-2px)';
       cardEl.style.boxShadow = '0 4px 16px rgba(0,0,0,0.15)';
     });
@@ -138,6 +167,7 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
     });
 
     cardEl.addEventListener('click', () => {
+      if (locked) return;
       overlay.remove();
       if (onSelectLevel) onSelectLevel(index);
     });

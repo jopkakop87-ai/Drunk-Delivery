@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { i18n } from './i18n.js';
 
 const SKIN_KEY = 'drunkdelivery-skin';
+const OUTFIT_KEY = 'drunkdelivery-outfit';
 const TRAIL_KEY = 'drunkdelivery-trail';
 const ENDLESS_BEST_KEY = 'drunkdelivery-endless-best';
 const LEVELS_CLEARED_KEY = 'drunkdelivery-levels-cleared';
@@ -46,6 +47,98 @@ export const SKINS = [
     isUnlocked: () => getLevelsCleared() >= 3 || getEndlessBest() >= 400,
   },
 ];
+
+export const OUTFITS = [
+  {
+    id: 'standard',
+    get name() { return i18n.translate('Стандартный'); },
+    emoji: '📦',
+    cost: 0,
+    jacket: 0x1e88e5,
+    pants: 0x455a64,
+  },
+  {
+    id: 'cyber-neon',
+    get name() { return i18n.translate('Кибер-неон'); },
+    emoji: '🌆',
+    cost: 150,
+    jacket: 0x7c4dff,
+    pants: 0x00e5cc,
+  },
+  {
+    id: 'ninja',
+    get name() { return i18n.translate('Ниндзя'); },
+    emoji: '🥷',
+    cost: 250,
+    jacket: 0x1c1c22,
+    pants: 0xd32f2f,
+  },
+  {
+    id: 'golden-vip',
+    get name() { return i18n.translate('Золотой VIP'); },
+    emoji: '👑',
+    cost: 500,
+    jacket: 0xffd700,
+    pants: 0xc9a227,
+  },
+];
+
+export function getOutfitById(id) {
+  return OUTFITS.find((o) => o.id === id) || null;
+}
+
+function readLocalOutfits() {
+  try { return JSON.parse(localStorage.getItem(OUTFIT_KEY)) || {}; } catch (e) { return {}; }
+}
+
+export function loadOwnedOutfitIds() {
+  const raw = readLocalOutfits();
+  const owned = Array.isArray(raw.owned) && raw.owned.length ? raw.owned : ['standard'];
+  return owned.filter((id) => getOutfitById(id));
+}
+
+export function loadSelectedOutfitId() {
+  const id = localStorage.getItem(OUTFIT_KEY + '-selected');
+  return getOutfitById(id)?.id || 'standard';
+}
+
+export function buyOutfit(id) {
+  const outfit = getOutfitById(id);
+  if (!outfit) return false;
+  const raw = readLocalOutfits();
+  const owned = Array.isArray(raw.owned) && raw.owned.length ? raw.owned : ['standard'];
+  if (owned.includes(id)) return true;
+  owned.push(id);
+  localStorage.setItem(OUTFIT_KEY, JSON.stringify({ ...raw, owned }));
+  saveProgressToDesktop({ outfits: { ...readLocalSettings().outfits, owned } });
+  return true;
+}
+
+export function selectOutfit(id) {
+  if (!getOutfitById(id)) return;
+  localStorage.setItem(OUTFIT_KEY + '-selected', id);
+  const raw = readLocalOutfits();
+  localStorage.setItem(OUTFIT_KEY, JSON.stringify({ ...raw, equipped: id }));
+  saveProgressToDesktop({ outfits: { ...readLocalSettings().outfits, owned: loadOwnedOutfitIds(), equipped: id }, selectedOutfit: id });
+}
+
+export function applyOutfit(model, outfitId) {
+  if (!model || !model.bodyMesh) return;
+  const outfit = getOutfitById(outfitId) || OUTFITS[0];
+  for (const part of model.shirtParts || []) {
+    part.material.color.setHex(outfit.jacket);
+  }
+  for (const part of model.pantsParts || []) {
+    part.material.color.setHex(outfit.pants);
+  }
+  if ((!model.shirtParts || !model.shirtParts.length) && model.shirtMat?.color) {
+    model.shirtMat.color.setHex(outfit.jacket);
+  }
+  if ((!model.pantsParts || !model.pantsParts.length) && model.pantsMat?.color) {
+    model.pantsMat.color.setHex(outfit.pants);
+  }
+  model.currentOutfitId = outfit.id;
+}
 
 export const TRAILS = [
   {
@@ -94,9 +187,71 @@ function readLocalSettings() {
   try { return JSON.parse(localStorage.getItem('drunkdelivery-settings')) || {}; } catch (e) { return {}; }
 }
 
+const COINS_KEY = 'drunkdelivery-coins';
+const STARS_KEY = 'drunkdelivery-stars';
+const SHOP_KEY = 'drunkdelivery-shop';
+const UPGRADES_KEY = 'drunkdelivery-upgrades';
+const ACHIEVEMENTS_KEY = 'drunkdelivery-achievements';
+const SECRETS_KEY = 'drunkdelivery-secrets';
+const WHEEL_STATE_KEY = 'drunkdelivery-wheel-state';
+
+function readLocalJson(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
+}
+
 export function saveProgressToDesktop(patch) {
   try {
-    const all = Object.assign(readLocalSettings(), patch);
+    const settings = readLocalSettings();
+    const shop = readLocalJson(SHOP_KEY);
+    let all = Object.assign(settings, patch || {});
+    if (!(('coins' in all) && all.coins !== undefined)) {
+      const coins = parseInt(localStorage.getItem(COINS_KEY), 10);
+      if (Number.isFinite(coins)) all.coins = coins;
+    }
+    if (!all.stars || typeof all.stars !== 'object') {
+      const stars = readLocalJson(STARS_KEY);
+      if (stars && typeof stars === 'object') all.stars = stars;
+    }
+    if (!all.hats) {
+      if (Array.isArray(shop?.ownedHats)) all.hats = shop.ownedHats;
+      else if (Array.isArray(settings.hats)) all.hats = settings.hats;
+    }
+    if (!('equippedHat' in all) || all.equippedHat === undefined) {
+      const eh = shop?.equippedHat ?? settings.equippedHat;
+      if (eh !== undefined) all.equippedHat = eh;
+    }
+    if (!all.outfits || typeof all.outfits !== 'object') {
+      const outfits = readLocalJson(OUTFIT_KEY);
+      if (outfits && typeof outfits === 'object') {
+        all.outfits = Object.assign({}, settings.outfits, outfits);
+      } else if (settings.outfits) {
+        all.outfits = settings.outfits;
+      }
+    }
+    if (!all.equippedOutfit || all.equippedOutfit === undefined) {
+      const eo = settings.equippedOutfit ?? readLocalJson(OUTFIT_KEY)?.equipped;
+      if (eo !== undefined && typeof eo !== 'object') all.equippedOutfit = eo;
+    }
+    if (!all.upgrades) {
+      const upgrades = readLocalJson(UPGRADES_KEY);
+      if (upgrades && typeof upgrades === 'object') all.upgrades = upgrades;
+    }
+    if (!Array.isArray(all.achievements)) {
+      const ach = readLocalJson(ACHIEVEMENTS_KEY);
+      if (Array.isArray(ach)) all.achievements = ach;
+    }
+    if (!Array.isArray(all.secrets) || !all.secrets.length) {
+      const sec = readLocalJson(SECRETS_KEY);
+      if (Array.isArray(sec) && sec.length) all.secrets = sec;
+    }
+    if (!all.wheelState || typeof all.wheelState !== 'object') {
+      const wheel = readLocalJson(WHEEL_STATE_KEY);
+      if (wheel && typeof wheel === 'object') all.wheelState = wheel;
+    }
+    if (!('endlessBest' in all) || all.endlessBest === undefined) {
+      const best = parseFloat(localStorage.getItem(ENDLESS_BEST_KEY));
+      if (Number.isFinite(best)) all.endlessBest = best;
+    }
     localStorage.setItem('drunkdelivery-settings', JSON.stringify(all));
     window.pywebview?.api?.save_settings?.(all);
   } catch (e) {}

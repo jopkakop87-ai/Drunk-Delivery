@@ -43,13 +43,15 @@ export class Obstacles {
     this.dogs = [];
     this.powerUps = [];
     this.tumbleweeds = [];
+    this.pits = [];
+    this.boostPads = [];
     this.hasSkateboard = false;
 
     const roadWidth = config.roadWidth;
     if (config.ice) {
       for (const cm of this.world.contactmaterials) {
         if (cm.friction > 0.1) {
-          cm.friction = 0.02;
+          cm.friction = config.snow ? 0.012 : 0.02;
           cm.restitution = 0.15;
         }
       }
@@ -61,6 +63,8 @@ export class Obstacles {
     if (config.specials) this.buildSpecials(roadWidth);
     if (config.highway) this.buildCars(world, roadWidth);
     if (config.desert) this.buildTumbleweeds(world, roadWidth);
+    if (config.construction && !this.endless) this.buildConstructionPits(roadWidth);
+    if (config.boss2 && !this.endless) this.buildBoostPads(roadWidth);
 
     this._windTime = 0;
     this._windPhase = this.rng() * Math.PI * 2;
@@ -366,7 +370,9 @@ export class Obstacles {
     const lidGeo = new THREE.CylinderGeometry(0.95, 0.95, 0.1, 20);
     const rimGeo = new THREE.TorusGeometry(0.9, 0.09, 8, 24);
     const holeMat = new THREE.MeshLambertMaterial({ color: 0x14100c });
-    const lidMat = new THREE.MeshLambertMaterial({ color: 0x5d534a });
+    const lidMat = this.config.neonNight
+      ? new THREE.MeshLambertMaterial({ color: 0x37474f, emissive: 0x00e5ff, emissiveIntensity: 0.7 })
+      : new THREE.MeshLambertMaterial({ color: 0x5d534a });
 
     for (let z = -36; z > -118; z -= 27 + this.rng() * 20) {
       const x = (this.rng() - 0.5) * roadWidth * 0.65;
@@ -399,6 +405,93 @@ export class Obstacles {
       const dx = pos.x - m.x;
       const dz = pos.z - m.z;
       if (dx * dx + dz * dz < 0.85 * 0.85 && pos.y < 1.0) return true;
+    }
+    return false;
+  }
+
+  buildConstructionPits(roadWidth) {
+    const pitGeo = new THREE.CircleGeometry(1.2, 24);
+    const rimGeo = new THREE.TorusGeometry(1.25, 0.16, 8, 28);
+    const pitMat = new THREE.MeshLambertMaterial({ color: 0x2b1d0e });
+    const rimMat = new THREE.MeshLambertMaterial({ color: 0xffa726 });
+    const coneGeo = new THREE.ConeGeometry(0.35, 0.95, 12);
+    const coneMat = new THREE.MeshLambertMaterial({ color: 0xff6d00 });
+    const stripeGeo = new THREE.TorusGeometry(0.24, 0.05, 6, 14);
+    const stripeMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+
+    for (let z = -34; z > -118; z -= 26 + this.rng() * 20) {
+      const x = (this.rng() - 0.5) * roadWidth * 0.55;
+
+      const pit = new THREE.Mesh(pitGeo, pitMat);
+      pit.rotation.x = -Math.PI / 2;
+      pit.position.set(x, 0.02, z);
+      this.root.add(pit);
+
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(x, 0.14, z);
+      this.root.add(rim);
+
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + this.rng();
+        const cx = x + Math.cos(a) * 2.1;
+        const cz = z + Math.sin(a) * 2.1;
+        const cone = new THREE.Mesh(coneGeo, coneMat);
+        cone.position.set(cx, 0.48, cz);
+        cone.castShadow = true;
+        this.root.add(cone);
+
+        const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+        stripe.rotation.x = Math.PI / 2;
+        stripe.position.set(cx, 0.62, cz);
+        this.root.add(stripe);
+      }
+
+      this.pits.push({ x, z });
+    }
+    this._pitGeos = [pitGeo, rimGeo, coneGeo, stripeGeo];
+  }
+
+  checkPit(pos) {
+    for (const p of this.pits) {
+      const dx = pos.x - p.x;
+      const dz = pos.z - p.z;
+      if (dx * dx + dz * dz < 1.15 * 1.15 && pos.y < 0.9) return true;
+    }
+    return false;
+  }
+
+  buildBoostPads(roadWidth) {
+    const padGeo = new THREE.PlaneGeometry(2.4, 4);
+    const arrowGeo = new THREE.BufferGeometry();
+    arrowGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -0.9, 0.01, -1.2, 0.9, 0.01, -1.2, 0, 0.01, 1.2,
+    ], 3));
+    const padMat = new THREE.MeshBasicMaterial({ color: 0x00f5d4, transparent: true, opacity: 0.5 });
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0xd4fff8, side: THREE.DoubleSide });
+
+    for (let z = -24; z > -116; z -= 30 + this.rng() * 16) {
+      const x = (this.rng() - 0.5) * roadWidth * 0.5;
+
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(x, 0.03, z);
+      this.root.add(pad);
+
+      const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+      arrow.position.set(x, 0.04, z);
+      this.root.add(arrow);
+
+      this.boostPads.push({ x, z });
+    }
+    this._boostPadGeos = [padGeo, arrowGeo];
+  }
+
+  checkBoostPad(pos) {
+    for (const b of this.boostPads) {
+      const dx = pos.x - b.x;
+      const dz = pos.z - b.z;
+      if (dx * dx < 1.2 * 1.2 && Math.abs(dz) < 2 && pos.y < 0.9) return true;
     }
     return false;
   }
@@ -698,6 +791,20 @@ export class Obstacles {
     for (const tw of this.tumbleweeds) {
       if (theme && theme.desert) this.resetTumbleweed(tw);
     }
+
+    if (this.pits.length) {
+      for (const p of this.pits) {
+        p.x = (this.rng() - 0.5) * roadWidth * 0.55;
+        p.z = baseZ - this.rng() * segLen;
+      }
+    }
+
+    if (this.boostPads.length) {
+      for (const b of this.boostPads) {
+        b.x = (this.rng() - 0.5) * roadWidth * 0.5;
+        b.z = baseZ - this.rng() * segLen;
+      }
+    }
   }
 
   checkBanana(pos) {
@@ -729,6 +836,8 @@ export class Obstacles {
     for (const g of this._manholeGeos ?? []) g.dispose();
     for (const g of this._dogGeos ?? []) g.dispose();
     for (const g of this._powerUpGeos ?? []) g.dispose();
+    for (const g of this._pitGeos ?? []) g.dispose();
+    for (const g of this._boostPadGeos ?? []) g.dispose();
     this.barrels.length = 0;
     this.bananas.length = 0;
     this.cars.length = 0;
@@ -737,5 +846,7 @@ export class Obstacles {
     this.dogs.length = 0;
     this.powerUps.length = 0;
     this.tumbleweeds.length = 0;
+    this.pits.length = 0;
+    this.boostPads.length = 0;
   }
 }

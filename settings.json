@@ -1,1 +1,36 @@
-{"lang": "en", "sensitivity": 1.1, "endlessBest": 123, "selectedSkin": "ninja", "maxLevel": 8, "backgroundMusic": false, "nickname": "s1", "selectedTrail": "dust", "serverIp": "127.0.0.1", "volume": 0.5, "shadows": true, "fov": 90, "achievements": ["first_win"]}
+{
+  "coins": 19,
+  "maxLevel": 1,
+  "stars": {
+    "0": 1
+  },
+  "achievements": [
+    "first_win",
+    "first_hat"
+  ],
+  "volume": 0.5,
+  "lang": "en",
+  "wheelState": {
+    "date": "Sun Dec 13 2026",
+    "count": 1
+  },
+  "endlessBest": 67,
+  "selectedTrail": "dust",
+  "shopData": {
+    "upgrades": {
+      "tray": false,
+      "boots": false,
+      "thermos": false
+    },
+    "ownedHats": [
+      "none",
+      "chef"
+    ],
+    "equippedHat": "chef"
+  },
+  "hats": [
+    "none",
+    "chef"
+  ],
+  "equippedHat": "chef"
+}

@@ -92,6 +92,18 @@ export class UI {
     this.powerUpEl.className = 'hidden';
     this.distanceEl.after(this.powerUpEl);
 
+    const roadPowerupStyle = document.createElement('style');
+    roadPowerupStyle.textContent = `
+      #road-powerup-indicator { position: fixed; top: 130px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 10; pointer-events: none; }
+      #road-powerup-indicator.hidden { display: none !important; }
+      .road-powerup-chip { background: rgba(30,41,59,0.8); color: #fff; border-radius: 10px; padding: 4px 12px; font-size: 16px; font-weight: bold; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }`;
+    document.head.appendChild(roadPowerupStyle);
+
+    this.roadPowerupEl = document.createElement('div');
+    this.roadPowerupEl.id = 'road-powerup-indicator';
+    this.roadPowerupEl.className = 'hidden';
+    document.body.appendChild(this.roadPowerupEl);
+
     this.endlessBtn = document.createElement('button');
     this.endlessBtn.id = 'btn-endless';
     this.endlessBtn.textContent = '∞ Бесконечный';
@@ -730,6 +742,25 @@ export class UI {
     }
     this.powerUpEl.textContent = parts.join(' · ');
     this.powerUpEl.classList.remove('hidden');
+  }
+
+  updateRoadPowerups(activeEffects) {
+    const meta = {
+      magnet: { emoji: '🧲', label: 'Магнит' },
+      shield: { emoji: '🛡️', label: 'Щит' },
+      jetpack: { emoji: '🚀', label: 'Ускорение' },
+    };
+    const parts = [];
+    for (const key of Object.keys(meta)) {
+      const t = activeEffects?.[key];
+      if (t > 0) parts.push(`${meta[key].emoji} ${meta[key].label}: ${t.toFixed(1)}с`);
+    }
+    if (!parts.length) {
+      this.roadPowerupEl.classList.add('hidden');
+      return;
+    }
+    this.roadPowerupEl.textContent = parts.join('  ·  ');
+    this.roadPowerupEl.classList.remove('hidden');
   }
 
   setLevel(num, name) { this.levelEl.textContent = `Уровень ${num}: ${name}`; }
