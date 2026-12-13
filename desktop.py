@@ -3,7 +3,10 @@ import re
 import sys
 import time
 import json
+import uuid
 import shutil
+import hashlib
+import platform
 import zipfile
 import asyncio
 import threading
@@ -16,9 +19,7 @@ try:
 except ImportError:
     websockets = None
 
-DEV_MODE = True
-
-UPDATE_VERSION_URL = "https://raw.githubusercontent.com/jopkakop87-ai/Drunk-Delivery/main/version.json"
+DEV_MODE = False
 
 
 def get_app_dir():
@@ -30,6 +31,25 @@ def get_app_dir():
 APP_DIR = get_app_dir()
 GAME_DATA_DIR = os.path.join(APP_DIR, "game_data")
 VERSION_FILE = os.path.join(GAME_DATA_DIR, "version.json")
+
+
+def get_hw_hash():
+    parts = [str(uuid.getnode()), platform.node()]
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\Cryptography",
+            ) as key:
+                guid, _ = winreg.QueryValueEx(key, "MachineGuid")
+                parts.append(str(guid))
+        except OSError:
+            pass
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+UPDATE_VERSION_URL = "https://raw.githubusercontent.com/jopkakop87-ai/Drunk-Delivery/main/version.json"
 
 
 def resource_path(rel_path):
@@ -64,7 +84,16 @@ def ensure_index_html():
         return
     bundled = resource_path("dist")
     if not os.path.isdir(bundled):
-        return
+        bundled_fallback = os.path.join(
+            getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__))), 'dist')
+        if os.path.isdir(bundled_fallback):
+            bundled = bundled_fallback
+        else:
+            return
+    try:
+        os.makedirs(GAME_DATA_DIR, exist_ok=True)
+    except OSError:
+        pass
     try:
         shutil.copytree(bundled, GAME_DATA_DIR, dirs_exist_ok=True)
     except TypeError:
@@ -441,6 +470,7 @@ class Api:
 
 
 def main():
+    print("DEV_HW_HASH:", get_hw_hash(), flush=True)
     ensure_game_data()
     start_update_thread()
     start_mp_server_thread()
@@ -453,13 +483,17 @@ def main():
                 break
             threading.Event().wait(0.5)
         _flatten_nested_dist()
-        ensure_index_html()
+    ensure_index_html()
 
     server, port = create_http_server()
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
+    index_abs = os.path.abspath(os.path.join(GAME_DATA_DIR, "index.html"))
+    if not os.path.isfile(index_abs):
+        print(f"CRITICAL: {index_abs} не найден даже после копирования dist", flush=True)
+    url = "file:///" + index_abs.replace("\\", "/")
+
     import webview
-    url = f"http://127.0.0.1:{port}/"
     icon_path = resource_path("icon.ico")
     api = Api()
     if os.path.exists(icon_path):

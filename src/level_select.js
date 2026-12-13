@@ -3,6 +3,13 @@ import { getLevelsCleared } from './skins.js';
 import { isSecretFound } from './secrets.js';
 
 const STARS_KEY = 'drunkdelivery-stars';
+const CLEARED_KEY = 'drunkdelivery-levels-cleared';
+
+let levelsClearedUnlocked = false;
+try {
+  const rawCleared = Number(localStorage.getItem(CLEARED_KEY)) || 0;
+  if (rawCleared >= 12) levelsClearedUnlocked = true;
+} catch (e) {}
 
 function loadStars() {
   try {
@@ -81,99 +88,104 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
     flex: '1',
   });
 
-  const stars = loadStars();
-  const cleared = getLevelsCleared();
+  function buildGrid() {
+    grid.textContent = '';
+    const stars = loadStars();
+    const cleared = getLevelsCleared();
 
-  levels.forEach((level, index) => {
-    const prevStars = stars[index - 1] || 0;
-    const locked = index > 0 && !(prevStars > 0 || index <= cleared);
+    levels.forEach((level, index) => {
+      const prevStars = stars[index - 1] || 0;
+      const locked = !levelsClearedUnlocked && index > 0 && !(prevStars > 0 || index <= cleared);
 
-    const cardEl = document.createElement('div');
-    Object.assign(cardEl.style, {
-      background: locked ? '#e0e0e0' : '#f5f5f5',
-      borderRadius: '12px',
-      padding: '16px',
-      cursor: locked ? 'not-allowed' : 'pointer',
-      opacity: locked ? '0.6' : '1',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '8px',
-      transition: 'transform 0.2s, box-shadow 0.2s',
-    });
-
-    const num = document.createElement('div');
-    num.textContent = locked ? '🔒' : `${index + 1}`;
-    Object.assign(num.style, {
-      fontSize: '24px',
-      fontWeight: 'bold',
-      color: '#333',
-      textAlign: 'center',
-    });
-
-    const name = document.createElement('div');
-    name.textContent = i18n.translate(level.name);
-    Object.assign(name.style, {
-      fontSize: '15px',
-      fontWeight: 'bold',
-      color: '#555',
-      textAlign: 'center',
-    });
-
-    const cargoLabel = CARGO_LABELS[level.cargoType] || 'Пицца';
-    const cargoEl = document.createElement('div');
-    cargoEl.textContent = i18n.translate(cargoLabel);
-    Object.assign(cargoEl.style, {
-      fontSize: '13px',
-      color: '#777',
-      textAlign: 'center',
-    });
-
-    const starsEl = document.createElement('div');
-    const earned = stars[index] || 0;
-    starsEl.textContent = renderStars(earned);
-    Object.assign(starsEl.style, {
-      fontSize: '20px',
-      color: earned > 0 ? '#ffb703' : '#ddd',
-      textAlign: 'center',
-      letterSpacing: '4px',
-    });
-
-    cardEl.appendChild(num);
-    cardEl.appendChild(name);
-    cardEl.appendChild(cargoEl);
-    cardEl.appendChild(starsEl);
-
-    if (isSecretFound(index)) {
-      const medal = document.createElement('div');
-      medal.textContent = '🏅';
-      Object.assign(medal.style, {
-        position: 'absolute',
-        top: '6px',
-        right: '8px',
-        fontSize: '18px',
+      const cardEl = document.createElement('div');
+      Object.assign(cardEl.style, {
+        background: locked ? '#e0e0e0' : '#f5f5f5',
+        borderRadius: '12px',
+        padding: '16px',
+        cursor: locked ? 'not-allowed' : 'pointer',
+        opacity: locked ? '0.6' : '1',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+        transition: 'transform 0.2s, box-shadow 0.2s',
       });
-      cardEl.style.position = 'relative';
-      cardEl.appendChild(medal);
-    }
 
-    cardEl.addEventListener('mouseenter', () => {
-      if (locked) return;
-      cardEl.style.transform = 'translateY(-2px)';
-      cardEl.style.boxShadow = '0 4px 16px rgba(0,0,0,0.15)';
-    });
-    cardEl.addEventListener('mouseleave', () => {
-      cardEl.style.transform = '';
-      cardEl.style.boxShadow = '';
-    });
+      const num = document.createElement('div');
+      num.textContent = locked ? '🔒' : `${index + 1}`;
+      Object.assign(num.style, {
+        fontSize: '24px',
+        fontWeight: 'bold',
+        color: '#333',
+        textAlign: 'center',
+      });
 
-    cardEl.addEventListener('click', () => {
-      if (locked) return;
-      overlay.remove();
-      if (onSelectLevel) onSelectLevel(index);
-    });
+      const name = document.createElement('div');
+      name.textContent = i18n.translate(level.name);
+      Object.assign(name.style, {
+        fontSize: '15px',
+        fontWeight: 'bold',
+        color: '#555',
+        textAlign: 'center',
+      });
 
-    grid.appendChild(cardEl);
-  });
+      const cargoLabel = CARGO_LABELS[level.cargoType] || 'Пицца';
+      const cargoEl = document.createElement('div');
+      cargoEl.textContent = i18n.translate(cargoLabel);
+      Object.assign(cargoEl.style, {
+        fontSize: '13px',
+        color: '#777',
+        textAlign: 'center',
+      });
+
+      const starsEl = document.createElement('div');
+      const earned = stars[index] || 0;
+      starsEl.textContent = renderStars(earned);
+      Object.assign(starsEl.style, {
+        fontSize: '20px',
+        color: earned > 0 ? '#ffb703' : '#ddd',
+        textAlign: 'center',
+        letterSpacing: '4px',
+      });
+
+      cardEl.appendChild(num);
+      cardEl.appendChild(name);
+      cardEl.appendChild(cargoEl);
+      cardEl.appendChild(starsEl);
+
+      if (isSecretFound(index)) {
+        const medal = document.createElement('div');
+        medal.textContent = '🏅';
+        Object.assign(medal.style, {
+          position: 'absolute',
+          top: '6px',
+          right: '8px',
+          fontSize: '18px',
+        });
+        cardEl.style.position = 'relative';
+        cardEl.appendChild(medal);
+      }
+
+      cardEl.addEventListener('mouseenter', () => {
+        if (locked) return;
+        cardEl.style.transform = 'translateY(-2px)';
+        cardEl.style.boxShadow = '0 4px 16px rgba(0,0,0,0.15)';
+      });
+      cardEl.addEventListener('mouseleave', () => {
+        cardEl.style.transform = '';
+        cardEl.style.boxShadow = '';
+      });
+
+      cardEl.addEventListener('click', () => {
+        if (locked) return;
+        overlay.remove();
+        if (onSelectLevel) onSelectLevel(index);
+      });
+
+      grid.appendChild(cardEl);
+    });
+  }
+
+  buildGrid();
 
   const backBtn = document.createElement('button');
   backBtn.textContent = i18n.translate('Назад');
