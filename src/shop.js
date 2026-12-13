@@ -1,5 +1,6 @@
 import { saveProgressToDesktop } from './skins.js';
 import { getCoins, spendCoins } from './coins.js';
+import { i18n } from './i18n.js';
 
 const SHOP_KEY = 'drunkdelivery-shop';
 const STARS_KEY = 'drunkdelivery-stars';
@@ -85,7 +86,7 @@ export function openShopModal({ onUpdate, onBack }) {
   const tabBtns = [];
   for (const [id, label] of [['upgrades', 'Улучшения'], ['hats', 'Шапки']]) {
     const btn = document.createElement('button');
-    btn.textContent = label;
+    btn.textContent = i18n.translate(label);
     Object.assign(btn.style, { flex: '1', padding: '10px 20px', border: 'none', borderRadius: '8px', background: id === activeTab ? '#ffb703' : '#e0e0e0', fontWeight: 'bold', cursor: 'pointer' });
     btn.addEventListener('click', () => {
       activeTab = id;
@@ -117,13 +118,13 @@ export function openShopModal({ onUpdate, onBack }) {
         Object.assign(card.style, { background: '#f9fafb', borderRadius: '12px', padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' });
         const info = document.createElement('div');
         Object.assign(info.style, { flex: '1' });
-        info.innerHTML = `<div style="font-size: 20px; font-weight: bold;">${u.emoji} ${u.name}</div><div style="font-size: 13px; color: #6b7280;">${u.desc}</div>`;
+        info.innerHTML = `<div style="font-size: 20px; font-weight: bold;">${u.emoji} ${i18n.translate(u.name)}</div><div style="font-size: 13px; color: #6b7280;">${i18n.translate(u.desc)}</div>`;
         const btn = document.createElement('button');
         if (loadShopData().upgrades[u.id]) {
-          btn.textContent = 'Куплено';
+          btn.textContent = i18n.translate('Куплено');
           Object.assign(btn.style, { background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
         } else {
-          btn.textContent = `Купить (${u.cost})`;
+          btn.textContent = i18n.translate(`Купить (${u.cost})`);
           Object.assign(btn.style, { background: '#ffb703', color: '#1f2937', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
           btn.addEventListener('click', () => {
             if (spendCoins(u.cost)) {
@@ -133,7 +134,7 @@ export function openShopModal({ onUpdate, onBack }) {
               render();
               onUpdate?.();
             } else {
-              alert('Недостаточно монет');
+              alert(i18n.translate('Недостаточно монет'));
             }
           });
         }
@@ -154,15 +155,15 @@ export function openShopModal({ onUpdate, onBack }) {
         Object.assign(card.style, { background: '#f9fafb', borderRadius: '12px', padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' });
         const info = document.createElement('div');
         Object.assign(info.style, { flex: '1' });
-        info.innerHTML = `<div style="font-size: 20px; font-weight: bold;">${h.emoji} ${h.name}</div>`;
+        info.innerHTML = `<div style="font-size: 20px; font-weight: bold;">${h.emoji} ${i18n.translate(h.name)}</div>`;
         const btn = document.createElement('button');
         const d = loadShopData();
         const owned = d.ownedHats.includes(h.id);
         if (d.equippedHat === h.id) {
-          btn.textContent = 'Надето';
+          btn.textContent = i18n.translate('Надето');
           Object.assign(btn.style, { background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
         } else if (owned) {
-          btn.textContent = 'Надеть';
+          btn.textContent = i18n.translate('Надеть');
           Object.assign(btn.style, { background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
           btn.addEventListener('click', () => {
             d.equippedHat = h.id;
@@ -171,7 +172,7 @@ export function openShopModal({ onUpdate, onBack }) {
             onUpdate?.();
           });
         } else if (h.cost) {
-          btn.textContent = `Купить (${h.cost})`;
+          btn.textContent = i18n.translate(`Купить (${h.cost})`);
           Object.assign(btn.style, { background: '#ffb703', color: '#1f2937', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
           btn.addEventListener('click', () => {
             if (spendCoins(h.cost)) {
@@ -181,7 +182,7 @@ export function openShopModal({ onUpdate, onBack }) {
               render();
               onUpdate?.();
             } else {
-              alert('Недостаточно монет');
+              alert(i18n.translate('Недостаточно монет'));
             }
           });
         }
@@ -195,7 +196,7 @@ export function openShopModal({ onUpdate, onBack }) {
   render();
 
   const backBtn = document.createElement('button');
-  backBtn.textContent = 'Назад';
+  backBtn.textContent = i18n.translate('Назад');
   Object.assign(backBtn.style, { padding: '12px 32px', background: '#e0e0e0', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' });
   backBtn.addEventListener('click', () => { overlay.remove(); onBack?.(); });
 

@@ -23,7 +23,9 @@ import { MainMenu } from './menu.js';
 import { openLevelSelect, saveLevelStars } from './level_select.js';
 import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById, loadSelectedTrailId, getTrailById } from './skins.js';
 import { getShopBonuses, syncShopFromDesktop, openShopModal } from './shop.js';
+import { unlockAchievement, loadAchievementsFromDesktop, openAchievementsModal } from './achievements.js';
 import { CyberBoss } from './cyber_boss.js';
+import { RampParkMode } from './ramp_park.js';
 
 if (i18n.lang === 'en') {
   document.documentElement.lang = 'en';
@@ -166,12 +168,17 @@ let hotPotato = null;
 
 // Coop extras state
 let coopExtras = null;
+
+// Ramp Park mode state
+let rampPark = null;
+let stuntScore = 0;
 const EMOTES = ['Помоги! 🆘', 'Гонка! 🏁', 'Осторожно! ⚠️', 'Ха-ха! 😂'];
 
 function toggleRope() {
   if (!coopExtras) return;
   coopExtras.tetherActive = !coopExtras.tetherActive;
   multiplayer.sendTether(coopExtras.tetherActive);
+  if (coopExtras.tetherActive) unlockAchievement('coop_rope');
 }
 
 window.addEventListener('keydown', (e) => {
@@ -282,6 +289,10 @@ async function loadProgressFromDesktop() {
       localStorage.setItem('drunkdelivery-coins', String(coins));
       all.coins = coins;
       ui.setCoins(getCoins());
+    }
+
+    if (Array.isArray(data.achievements)) {
+      loadAchievementsFromDesktop(data.achievements);
     }
 
     syncShopFromDesktop(data);
@@ -409,6 +420,7 @@ const mainMenu = new MainMenu({
   audio,
   onStartSingleplayer: () => { openLevelSelect({ levels: LEVELS, onSelectLevel: (idx) => { showGameUi(); startLevel(idx); }, onBack: () => mainMenu.open() }); },
   onStartEndless: () => { multiplayer.disconnect?.(); showGameUi(); startEndless(); },
+  onRampPark: () => startRampPark(),
   onMultiplayer: () => {
     ui.openMultiplayerLobby({
       multiplayer,
@@ -430,12 +442,27 @@ const mainMenu = new MainMenu({
     ui.openSettings(audio, cam);
   },
   onShop: () => {
+    let ownedBefore = null;
+    try {
+      const shopRaw = JSON.parse(localStorage.getItem('drunkdelivery-shop')) || {};
+      ownedBefore = new Set(Array.isArray(shopRaw.ownedHats) ? shopRaw.ownedHats : []);
+    } catch (e) {}
     openShopModal({
       onUpdate: () => {
         if (courier) courier.setHat(getShopBonuses().equippedHat);
+        try {
+          const shopRaw = JSON.parse(localStorage.getItem('drunkdelivery-shop')) || {};
+          const ownedNow = Array.isArray(shopRaw.ownedHats) ? shopRaw.ownedHats : [];
+          if (ownedBefore && ownedNow.some((id) => !ownedBefore.has(id))) {
+            unlockAchievement('first_hat');
+          }
+        } catch (e) {}
       },
       onBack: () => mainMenu.open(),
     });
+  },
+  onAchievements: () => {
+    openAchievementsModal({ onBack: () => mainMenu.open() });
   },
 });
 
@@ -500,6 +527,49 @@ function startEndless() {
 
 const CARGO_TYPES = ['pizza', 'watermelon', 'aquarium', 'firework'];
 
+function startRampPark() {
+  clearLevel();
+  endlessMode = false;
+  currentLevelIndex = 0;
+  ui.setEndlessMode(false);
+  ui.setLevel(1, i18n.translate('Трамплин-парк'));
+  ui.showNextLevelButton(false);
+  ui.hideOverlays();
+
+  stuntScore = 0;
+  rampPark = new RampParkMode(scene, world);
+
+  courier = new Courier(scene, world);
+  applySkinToModel(courier, loadSelectedSkinId());
+  courier.setHat(getShopBonuses().equippedHat);
+  courier.physicsBody.position.x = -1.5;
+  multiplayer.setLocalCourier(courier);
+
+  pizzaStack = null;
+  obstacles = null;
+  decor = new CityDecor(scene, { ...LEVELS[0], roadLength: ROAD_LENGTH, fenceX: LEVELS[0].roadWidth / 2 + 4.5 });
+  energy = null;
+  coinsPickups = null;
+  pigeons = null;
+
+  if (!weather) weather = new WeatherSystem(scene, courier.group);
+  else weather.reset();
+
+  cyberBoss = null;
+  ui.showRaceProgressBar(false);
+
+  gameOver = false;
+  audio.setGameOverScreen(false);
+  startTime = performance.now();
+  wasAirborne = false;
+  finishedFlag = false;
+  slowMoTime = 0;
+  pendingLose = false;
+  if (confetti) { confetti.dispose(); confetti = null; }
+  ui.setPizzas(4);
+  ui.setCoins(getCoins());
+}
+
 function pickCargoType(level, endless) {
   if (level.cargoType) return level.cargoType;
   if (!endless) return 'pizza';
@@ -555,6 +625,7 @@ function finishStart(level, endless) {
   if (level.cyber && !endless) {
     cyberBoss = new CyberBoss(scene, ROAD_LENGTH);
   }
+  ui.showRaceProgressBar(!!cyberBoss);
 
   gameOver = false;
   audio.setGameOverScreen(false);
@@ -618,6 +689,7 @@ function clearLevel() {
   if (confetti) { confetti.dispose(); confetti = null; }
   slowMoTime = 0;
   pendingLose = false;
+  if (rampPark) { rampPark.dispose(); rampPark = null; stuntScore = 0; }
   if (!courier) return;
   if (pizzaStack) { pizzaStack.dispose(); pizzaStack = null; }
   if (obstacles) { obstacles.dispose(); obstacles = null; }
@@ -646,14 +718,19 @@ function endGame(won) {
     return;
   }
   if (won) {
+    const remaining = pizzaStack ? pizzaStack.remaining : 0;
+    const total = pizzaStack ? pizzaStack.total : 4;
     markLevelCleared(currentLevelIndex);
-    const stars = pizzaStack.remaining === pizzaStack.total ? 3 : (pizzaStack.remaining >= Math.ceil(pizzaStack.total / 2) ? 2 : 1); saveLevelStars(currentLevelIndex, stars);
-    addCoins(10 * pizzaStack.remaining);
+    const stars = remaining === total ? 3 : (remaining >= Math.ceil(total / 2) ? 2 : 1); saveLevelStars(currentLevelIndex, stars);
+    addCoins(10 * remaining);
     ui.setCoins(getCoins());
+    unlockAchievement('first_win');
+    if (stars === 3) unlockAchievement('three_stars');
+    if (LEVELS[currentLevelIndex].cyber || currentLevelIndex === 7) unlockAchievement('beat_cyber_boss');
     audio.winMelody();
     let peer = null;
     if (multiplayer.connected) peer = multiplayer.getPeerSummary();
-    ui.showWin(winTime, pizzaStack.remaining, peer);
+    ui.showWin(winTime, remaining, peer);
   } else {
     audio.loseSound();
     ui.showLose();
@@ -788,7 +865,7 @@ function animate() {
     }
 
     bananaCooldown -= dt;
-    if (skateTime <= 0 && bananaCooldown <= 0 && courier.grounded && obstacles.checkBanana(courier.position)) {
+    if (skateTime <= 0 && bananaCooldown <= 0 && courier.grounded && obstacles?.checkBanana(courier.position)) {
       const a = Math.random() * Math.PI * 2;
       courier.kick(Math.cos(a), 1.4, Math.sin(a));
       bananaCooldown = 1;
@@ -797,7 +874,7 @@ function animate() {
     }
 
     trampolineCooldown -= dt;
-    if (trampolineCooldown <= 0 && obstacles.checkTrampoline(courier.position)) {
+    if (trampolineCooldown <= 0 && obstacles?.checkTrampoline(courier.position)) {
       courier.physicsBody.velocity.y = 14;
       courier.setGrounded(false);
       wasAirborne = true;
@@ -808,7 +885,7 @@ function animate() {
     }
 
     manholeCooldown -= dt;
-    if (skateTime <= 0 && manholeCooldown <= 0 && courier.grounded && obstacles.checkManhole(courier.position)) {
+    if (skateTime <= 0 && manholeCooldown <= 0 && courier.grounded && obstacles?.checkManhole(courier.position)) {
       manholeCooldown = 2;
       courier.physicsBody.velocity.y = -6;
       courier.applyKnockback(0, 0, 0, 0.5);
@@ -821,10 +898,11 @@ function animate() {
         break;
       }
       ui.flashBuff('🕳️ Люк! Коробка потеряна');
+      unlockAchievement('manhole_fail');
     }
 
     dogCooldown -= dt;
-    const hitDog = obstacles.checkDogHit(courier.position);
+    const hitDog = obstacles?.checkDogHit(courier.position);
     if (hitDog && courier.grounded) {
       const side = courier.physicsBody.position.x >= hitDog.x ? 1 : -1;
       if (dogCooldown <= 0) {
@@ -840,7 +918,7 @@ function animate() {
     }
 
     tumbleweedCooldown -= dt;
-    const hitTw = obstacles.checkTumbleweedHit(courier.position);
+    const hitTw = obstacles?.checkTumbleweedHit(courier.position);
     if (hitTw && tumbleweedCooldown <= 0) {
       tumbleweedCooldown = 1.2;
       const side = courier.physicsBody.position.x >= hitTw.body.position.x ? 1 : -1;
@@ -859,7 +937,7 @@ function animate() {
       }
     }
 
-    const picked = energy.check(courier.physicsBody.position);
+    const picked = energy ? energy.check(courier.physicsBody.position) : null;
     if (picked === 'skateboard') {
       skateTime = 6 * bonuses.buffDurationBonus;
       audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
@@ -875,7 +953,7 @@ function animate() {
       ui.flashBuff('⚡ ЭНЕРГЕТИКА! x2 шатание, 5 секунд');
     }
 
-    const powerUpType = obstacles.checkPickup(courier.physicsBody.position);
+    const powerUpType = obstacles?.checkPickup(courier.physicsBody.position);
     if (powerUpType === 'skateboard') {
       skateTime = 6 * bonuses.buffDurationBonus;
       audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
@@ -913,7 +991,7 @@ function animate() {
 
     ui.updatePowerUps(skateTime, magnetTime);
 
-    for (const box of pigeons.checkHits(pizzaStack.boxes)) {
+    for (const box of (pigeons?.checkHits(pizzaStack?.boxes || []) || [])) {
       if (!box.alive) continue;
       pigeons.knockBox(box);
       pizzaStack.dropBox(box);
@@ -938,10 +1016,10 @@ function animate() {
 
     updateTrailParticles();
 
-    pizzaStack.update();
-    obstacles.setPlayerPos(courier.physicsBody.position);
-    obstacles.setSkateboard(skateTime > 0);
-    obstacles.update(dt);
+    pizzaStack?.update();
+    obstacles?.setPlayerPos(courier.physicsBody.position);
+    obstacles?.setSkateboard(skateTime > 0);
+    obstacles?.update(dt);
     if (endlessMode) {
       endlessRoad.ensureAhead(courier.position.z);
       obstacles.ensureAhead(courier.position.z, endlessRoad);
@@ -954,9 +1032,25 @@ function animate() {
 
     if (cyberBoss) {
       cyberBoss.update(dt, courier.position.z);
+      ui.showRaceProgressBar(true);
+      const playerProgress = Math.max(0, Math.min(1, -courier.position.z / ROAD_LENGTH));
+      const bossProgress = Math.max(0, Math.min(1, -cyberBoss.z / ROAD_LENGTH));
+      ui.updateRaceProgress(playerProgress, bossProgress);
       if (cyberBoss.checkTrapCollision(courier.physicsBody.position)) {
         courier.applyKnockback(0, 6.5, 2, 0.4);
         audio.tone(880, 0.3, { type: 'sawtooth', slideTo: 1760, volume: 0.2 });
+      }
+      if (courier.grounded && cyberBoss.checkDiscCollision(courier.physicsBody.position)) {
+        courier.applyKnockback(0, 5, 7, 0.4);
+        for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
+          const box = pizzaStack.boxes[i];
+          if (!box.alive) continue;
+          pizzaStack.dropBox(box);
+          break;
+        }
+        cam.shake(0.6, 0.4);
+        audio.tone(200, 0.35, { type: 'sawtooth', slideTo: 60, volume: 0.25 });
+        ui.flashBuff('💿 Энерго-диск! Коробка потеряна');
       }
       if (!gameOver && cyberBoss.finished) {
         ui.flashBuff(i18n.translate('Босс-курьер обогнал тебя!'));
@@ -964,24 +1058,38 @@ function animate() {
       }
     }
 
-    energy.update(dt);
-    coinsPickups.update(dt);
-    if (coinsPickups.checkPickup(courier.physicsBody.position)) {
+    energy?.update(dt);
+    coinsPickups?.update(dt);
+    if (coinsPickups?.checkPickup(courier.physicsBody.position)) {
       addCoins(1);
       ui.setCoins(getCoins());
       audio.coinSound();
     }
-    pigeons.update(dt, courier.physicsBody.position);
+    pigeons?.update(dt, courier.physicsBody.position);
+
+    if (rampPark) {
+      rampPark.update(dt, courier.physicsBody, () => {
+        stuntScore += 100;
+        addCoins(2);
+        ui.setCoins(getCoins());
+        audio.coinSound();
+        ui.flashBuff(`${i18n.translate('Очки трюков')}: +100`);
+      });
+    }
 
     const level = LEVELS[currentLevelIndex];
     if (endlessMode) {
       const meters = Math.max(0, -courier.position.z);
       commitBestIfAhead(meters);
       ui.setDistance(meters, endlessBest);
+      if (meters >= 500) unlockAchievement('endless_500');
     } else if (!level.bridge && courier.position.y < -6) {
       endGame(false);
     } else if (courier.position.z < -ROAD_LENGTH) {
-      if (pizzaStack.remaining > 0) {
+      if (rampPark) {
+        confetti = new ConfettiBurst(scene, new THREE.Vector3(courier.position.x, Math.max(2.5, courier.position.y), courier.position.z), 50 + Math.floor(Math.random() * 31));
+        endGame(true);
+      } else if (pizzaStack.remaining > 0) {
         confetti = new ConfettiBurst(scene, new THREE.Vector3(courier.position.x, 2.5, -ROAD_LENGTH), 50 + Math.floor(Math.random() * 31));
         endGame(true);
       } else {

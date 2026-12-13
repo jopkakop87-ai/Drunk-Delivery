@@ -1,10 +1,14 @@
+import { i18n } from './i18n.js';
+
 export class MainMenu {
-  constructor({ audio, onStartSingleplayer, onStartEndless, onMultiplayer, onShop, onSettings, multiplayer }) {
+  constructor({ audio, onStartSingleplayer, onStartEndless, onRampPark, onMultiplayer, onShop, onSettings, onAchievements, multiplayer }) {
     this.audio = audio;
     this.onStartSingleplayer = onStartSingleplayer;
     this.onStartEndless = onStartEndless;
+    this.onRampPark = onRampPark || null;
     this.onMultiplayer = onMultiplayer;
     this.onShop = onShop || null;
+    this.onAchievements = onAchievements || null;
     this.onSettings = onSettings;
     this.multiplayer = multiplayer || null;
     this.isOpen = false;
@@ -14,6 +18,21 @@ export class MainMenu {
   open() {
     if (this.isOpen) return;
     this.isOpen = true;
+
+    let totalStars = 0;
+    try {
+      const raw = localStorage.getItem('drunkdelivery-stars');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) totalStars = parsed.length;
+      else if (typeof parsed === 'number') totalStars = parsed;
+      else if (parsed && typeof parsed === 'object') {
+        for (const key of Object.keys(parsed)) {
+          const v = parsed[key];
+          if (Array.isArray(v)) totalStars += v.length;
+          else if (typeof v === 'number') totalStars += v;
+        }
+      }
+    } catch (e) {}
 
     const overlay = document.createElement('div');
     overlay.id = 'main-menu-overlay';
@@ -27,8 +46,10 @@ export class MainMenu {
       <div class="main-menu-buttons">
         <button id="btn-singleplayer">Singleplayer</button>
         <button id="btn-endless-mode">Endless Mode</button>
+        <button id="btn-ramp-park">${i18n.translate('Трамплин-парк')}</button>
         <button id="btn-multiplayer">Multiplayer</button>
         <button id="btn-shop">Shop</button>
+        <button id="btn-achievements">Achievements</button>
         <button id="btn-menu-settings">Settings</button>
       </div>`;
 
@@ -106,6 +127,45 @@ export class MainMenu {
       if (this.onStartEndless) this.onStartEndless();
     });
 
+    const rampParkBtn = card.querySelector('#btn-ramp-park');
+    if (rampParkBtn && this.onRampPark) {
+      if (totalStars < 10) {
+        rampParkBtn.textContent = '🔒 Ramp Park (10 ⭐)';
+        rampParkBtn.style.opacity = '0.5';
+        rampParkBtn.addEventListener('click', () => {
+          const msg = document.createElement('div');
+          msg.className = 'ramp-park-lock-toast';
+          msg.textContent = i18n.translate('Нужно 10 звёзд, чтобы открыть Трамплин-парк!');
+          Object.assign(msg.style, {
+            position: 'fixed',
+            top: '24px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: '#111827',
+            color: '#fff',
+            padding: '12px 24px',
+            borderRadius: '12px',
+            fontSize: '16px',
+            fontWeight: '700',
+            zIndex: '1000',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
+          });
+          document.body.appendChild(msg);
+          setTimeout(() => msg.remove(), 3000);
+        });
+      } else {
+        rampParkBtn.addEventListener('click', () => {
+          this.close();
+          if (this.multiplayer && typeof this.multiplayer.disconnect === 'function') {
+            this.multiplayer.disconnect();
+          }
+          this.onRampPark();
+        });
+      }
+    } else if (rampParkBtn) {
+      rampParkBtn.style.display = 'none';
+    }
+
     card.querySelector('#btn-multiplayer').addEventListener('click', () => {
       this.close();
       if (this.onMultiplayer) this.onMultiplayer();
@@ -119,6 +179,16 @@ export class MainMenu {
       });
     } else if (shopBtn) {
       shopBtn.style.display = 'none';
+    }
+
+    const achBtn = card.querySelector('#btn-achievements');
+    if (achBtn && this.onAchievements) {
+      achBtn.addEventListener('click', () => {
+        this.close();
+        this.onAchievements();
+      });
+    } else if (achBtn) {
+      achBtn.style.display = 'none';
     }
 
     card.querySelector('#btn-menu-settings').addEventListener('click', () => {

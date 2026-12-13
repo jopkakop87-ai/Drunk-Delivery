@@ -183,6 +183,21 @@ export class UI {
       #btn-rope.active { background: #4caf50; color: white; font-weight: bold; }`;
     document.head.appendChild(ropeStyle);
 
+    const raceBarEl = document.createElement('div');
+    raceBarEl.id = 'race-progress-bar';
+    raceBarEl.innerHTML = '<div id="race-progress-dot-boss"></div><div id="race-progress-dot-player"></div>';
+    const raceBarStyle = document.createElement('style');
+    raceBarStyle.id = 'race-progress-bar-style';
+    raceBarStyle.textContent = `
+      #race-progress-bar { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); width: 320px; height: 14px; background: rgba(15,23,42,0.85); border-radius: 999px; border: 2px solid #fff; z-index: 400; pointer-events: none; }
+      #race-progress-dot-player { position: absolute; top: 50%; transform: translate(-50%, -50%); left: 0%; width: 12px; height: 12px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+      #race-progress-dot-boss { position: absolute; top: 50%; transform: translate(-50%, -50%); left: 0%; width: 12px; height: 12px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
+      #race-progress-bar.hidden { display: none !important; }`;
+    document.head.appendChild(raceBarStyle);
+    document.body.appendChild(raceBarEl);
+    this.raceProgressEl = raceBarEl.querySelector('#race-progress-dot-player');
+    this.raceBossDotEl = raceBarEl.querySelector('#race-progress-dot-boss');
+
     this.ropeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (onRopeToggle) onRopeToggle();
@@ -718,6 +733,20 @@ export class UI {
   }
 
   setLevel(num, name) { this.levelEl.textContent = `Уровень ${num}: ${name}`; }
+
+  updateRaceProgress(playerRatio, bossRatio) {
+    if (!this.raceProgressEl) return;
+    const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+    this.raceProgressEl.style.left = `${clamp01(playerRatio) * 100}%`;
+    if (this.raceBossDotEl) {
+      this.raceBossDotEl.style.left = `${clamp01(bossRatio ?? playerRatio) * 100}%`;
+    }
+  }
+
+  showRaceProgressBar(show) {
+    const el = document.getElementById('race-progress-bar');
+    if (el) el.classList.toggle('hidden', !show);
+  }
 
   showHotPotatoButton(show) { this.hotPotatoBtn.classList.toggle('hidden', !show); }
 

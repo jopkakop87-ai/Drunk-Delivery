@@ -109,7 +109,7 @@ const EXACT = {
 
   'Звук': 'Audio',
   'Графика и камера': 'Graphics & Camera',
-  'Управление и язык': 'Controls & Lang',
+  'Управление и язык': 'Controls & Language',
   'Громкость звуковых эффектов': 'Sound effects volume',
   'Громкость музыки': 'Music volume',
   'Вкл.': 'On',
@@ -147,6 +147,65 @@ const EXACT = {
   'Рекорд 50 м в бесконечном режиме': 'Reach a record of 50 m in endless mode',
   'Рекорд 200 м в бесконечном режиме': 'Reach a record of 200 m in endless mode',
   'Рекорд 350 м в бесконечном режиме': 'Reach a record of 350 m in endless mode',
+
+  'Магазин': 'Shop',
+  'Улучшения': 'Upgrades',
+  'Шапки': 'Hats',
+  'Купить': 'Buy',
+  'Куплено': 'Owned',
+  'Надеть': 'Equip',
+  'Надето': 'Equipped',
+  'Недостаточно монет': 'Not enough coins',
+
+  'Без шапки': 'No Hat',
+  'Повар': 'Chef',
+  'Поварской колпак': 'Chef Hat',
+  'Ковбой': 'Cowboy',
+  'Ковбойская шляпа': 'Cowboy Hat',
+  'Пропеллер': 'Propeller',
+  'Кепка с пропеллером': 'Propeller Cap',
+  'Корона': 'Crown',
+  'Золотая корона': 'Golden Crown',
+
+  'Магнитный поднос': 'Magnetic Tray',
+  'Пружинные кроссовки': 'Spring Sneakers',
+  'Усиленный термос': 'Reinforced Thermos',
+  '+20% стабильность': '+20% stability',
+  '+15% прыжок': '+15% jump',
+  '+30% длительность бонусов': '+30% bonus duration',
+
+  'Достижения': 'Achievements',
+  'Выполнено ✅': 'Unlocked ✅',
+  'Не открыто': 'Locked',
+  'Достижение получено!': 'Achievement unlocked!',
+
+  'Первая доставка': 'First Delivery',
+  'Заверши первый уровень с доставкой.': 'Complete the first level with a delivery.',
+  'Классика жанра: в люк!': "Classic Move: Into the Manhole!",
+  'Провалийся в канализацию во время доставки.': 'Fall into the sewer during a delivery.',
+  'Ювелирная работа: 3 звезды': 'Precision Work: 3 Stars',
+  'Заверши уровень без потери ни одной коробки.': 'Finish a level without losing a single box.',
+  'Победитель Кибер-босса': 'Cyber Boss Slayer',
+  'Обгони Кибер-босса на его же уровне.': 'Beat the Cyber Boss on his own level.',
+  'Модный курьер: первая шапка': 'Fashion Courier: First Hat',
+  'Купи свою первую шапку в магазине.': 'Buy your first hat in the shop.',
+  'Марафонец: 500м в Endless': 'Marathoner: 500 m in Endless',
+  'Пробеги 500 метров в бесконечном режиме.': 'Run 500 meters in endless mode.',
+  'Связанные верёвкой': 'Tied Up by the Rope',
+  'Включи кооперативную верёвку с другом.': 'Turn on the co-op rope with a friend.',
+
+  'Верёвка': 'Rope',
+  'Помоги! 🆘': 'Help! 🆘',
+  'Гонка! 🏁': 'Race! 🏁',
+  'Осторожно! ⚠️': 'Watch out! ⚠️',
+  'Ха-ха! 😂': 'Haha! 😂',
+
+  'Аквариум с рыбкой': 'Goldfish Aquarium',
+  'Фейерверки': 'Firework Boxes',
+
+  'Трамплин-парк': 'Ramp Park',
+  'Нужно 10 звёзд, чтобы открыть Трамплин-парк!': 'Earn 10 stars to unlock Ramp Park!',
+  'Очки трюков': 'Stunt Score',
 };
 
 const PATTERNS = [
@@ -165,7 +224,10 @@ const PATTERNS = [
   [/^Код скопирован!$/u, () => 'Code copied!'],
   [/^(📦|🥷|👑|🤖) (Стандарт|Ниндзя|Золотой VIP|Киборг)( ✓)?$/u, (m, em, name, check) => `${em} ${EXACT[name]}${check || ''}`],
   [/(Друг подключён!)/gu, (m, p) => EXACT[p]],
-  [/(Ожидание друга\.\.\.)/gu, (m, p) => EXACT[p]],
+  [/^(Ожидание друга\.\.\.)/gu, (m, p) => EXACT[p]],
+  [/^Купить \((\d+)\)$/u, (_, c) => `Buy (${c})`],
+  [/(Достижение получено!)/gu, (m, p) => EXACT[p]],
+  [/(награда \+)(\d+)/gu, (m, pre, n) => `${pre}${n}`.replace('награда', 'reward')],
 ];
 
 class I18n {

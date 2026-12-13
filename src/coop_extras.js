@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { i18n } from './i18n.js';
 
 export class CoopExtras {
   constructor(scene) {
@@ -47,7 +48,7 @@ export class CoopExtras {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#333';
-    ctx.fillText(text, 256, 80);
+    ctx.fillText(i18n.translate(text), 256, 80);
     
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
