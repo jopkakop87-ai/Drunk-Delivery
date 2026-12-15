@@ -119,7 +119,7 @@ export function selectOutfit(id) {
   localStorage.setItem(OUTFIT_KEY + '-selected', id);
   const raw = readLocalOutfits();
   localStorage.setItem(OUTFIT_KEY, JSON.stringify({ ...raw, equipped: id }));
-  saveProgressToDesktop({ outfits: { ...readLocalSettings().outfits, owned: loadOwnedOutfitIds(), equipped: id }, selectedOutfit: id });
+  saveProgressToDesktop({ outfits: { ...readLocalSettings().outfits, owned: loadOwnedOutfitIds(), equipped: id }, selectedOutfit: id, equippedOutfit: id });
 }
 
 export function applyOutfit(model, outfitId) {

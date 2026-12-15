@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
+import { getOutfitById, OUTFITS } from './skins.js';
 
 export class Courier {
   constructor(scene, world, colorScheme = 'blue') {
@@ -180,6 +181,21 @@ export class Courier {
     this.propellerAngle = 0;
   }
 
+  hideCapBrims(hidden) {
+    const isHat = !!this.currentHatId && this.currentHatId !== 'none' && this.currentHatId !== 'default';
+    const visible = isHat ? false : !hidden;
+    for (const child of [...this.headPivot.children]) {
+      const name = String(child.name || '').toLowerCase();
+      if (child.isMesh && (name === 'cap' || name === 'captop' || name === 'capbrim' || name.includes('visor') || name.includes('brim'))) {
+        child.visible = visible;
+      } else if (child.material === this.visorMat) {
+        child.visible = visible;
+      } else if (child.geometry?.type === 'CylinderGeometry') {
+        child.visible = visible;
+      }
+    }
+  }
+
   setHat(hatId) {
     if (this.hatGroup) {
       this.headPivot.remove(this.hatGroup);
@@ -187,7 +203,11 @@ export class Courier {
       this.hatGroup = null;
     }
     this.currentHatId = hatId || 'none';
-    if (this.currentHatId === 'none') return;
+    if (this.currentHatId === 'none') {
+      this.hideCapBrims(false);
+      return;
+    }
+    this.hideCapBrims(true);
 
     const g = new THREE.Group();
     if (this.currentHatId === 'chef') {
@@ -500,5 +520,78 @@ export class Courier {
     return [
       { material: this.shirtMat },
     ];
+  }
+
+  applyOutfit(outfitId, hat = null) {
+    const raw = String(outfitId || 'standard').toLowerCase().replace(/-/g, '_');
+    const id = (raw === 'astronaut' || raw === 'golden_vip') ? 'astronaut' : raw;
+    this.currentOutfitId = outfitId;
+
+    if (!this.astronautDecor) {
+      const visorMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb8860b, emissiveIntensity: 0.75, metalness: 1.0, roughness: 0.1 });
+      const faceVisor = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), visorMat);
+      faceVisor.name = 'astronautFaceVisor';
+      faceVisor.position.set(0, 0.02, -0.12);
+      faceVisor.visible = false;
+      this.headPivot.add(faceVisor);
+
+      const tankMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.15, roughness: 0.4 });
+      const tanks = [];
+      for (const s of [-1, 1]) {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.55, 12), tankMat);
+        tank.position.set(s * 0.17, 1.15, 0.55);
+        tank.visible = false;
+        this.bodyMesh.add(tank);
+        const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), tankMat);
+        capTop.position.set(s * 0.17, 1.42, 0.55);
+        capTop.visible = false;
+        this.bodyMesh.add(capTop);
+        tanks.push(tank, capTop);
+      }
+      this.astronautDecor = { faceVisor, tanks };
+    }
+
+    const isAstronaut = id === 'astronaut';
+    const outfit = getOutfitById(outfitId) || OUTFITS[0];
+    if (isAstronaut) {
+      this.shirtMat.color.setHex(0xf8fafc);
+      this.pantsMat?.color.setHex(0xf8fafc);
+      this.backpackMat?.color.setHex(0xf8fafc);
+    } else {
+      this.shirtMat.color.setHex(outfit.jacket);
+      if (this.pantsMat) {
+        this.pantsMat.color.setHex(outfit.pants);
+      }
+    }
+
+    for (const mesh of [this.astronautDecor.faceVisor, ...this.astronautDecor.tanks]) {
+      mesh.visible = isAstronaut;
+    }
+    
+    const hasHat = (() => {
+      const h = (hat === null || hat === undefined) ? this.currentHatId : hat;
+      return !!h && h !== 'none' && h !== 'default';
+    })();
+    if (hasHat) {
+      const capVisor = this.headPivot.children.find(child => child === this.visorMat || (child.geometry && child.material === this.visorMat));
+      if (capVisor) capVisor.visible = false;
+
+      const children = [...this.headPivot.children];
+      for (const child of children) {
+        if (child.geometry?.type === 'CylinderGeometry') {
+          child.visible = false;
+        }
+      }
+    } else {
+      const capVisor = this.headPivot.children.find(child => child === this.visorMat || (child.geometry && child.material === this.visorMat));
+      if (capVisor) capVisor.visible = true;
+      
+      const children = [...this.headPivot.children];
+      for (const child of children) {
+        if (child.geometry?.type === 'CylinderGeometry') {
+          child.visible = true;
+        }
+      }
+    }
   }
 }

@@ -22,12 +22,32 @@ import { CoopExtras } from './coop_extras.js';
 import { i18n } from './i18n.js';
 import { MainMenu } from './menu.js';
 import { openLevelSelect, saveLevelStars } from './level_select.js';
-import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById, loadSelectedTrailId, getTrailById } from './skins.js';
+import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById, loadSelectedTrailId, getTrailById, loadSelectedOutfitId, loadOwnedOutfitIds } from './skins.js';
 import { getShopBonuses, syncShopFromDesktop, openShopModal } from './shop.js';
 import { unlockAchievement, loadAchievementsFromDesktop, openAchievementsModal } from './achievements.js';
 import { CyberBoss } from './cyber_boss.js';
 import { RampParkMode } from './ramp_park.js';
 import { SecretManager } from './secrets.js';
+import { getProfile, setPlayerNickname, ensurePlayerNickname, renderProfileBadge } from './profile.js';
+import { submitPlayerScore } from './leaderboard.js';
+import { updateQuestProgress, renderDailyQuestCard, getDailyQuestState, setDailyQuestState, registerDailyQuestSaver } from './dailyQuest.js';
+import { initAdminPanel } from './admin.js';
+
+function getTotalStarsCount() {
+  try {
+    const stars = JSON.parse(localStorage.getItem('drunkdelivery-stars')) || {};
+    return Object.values(stars).reduce((sum, v) => sum + (parseInt(v, 10) || 0), 0);
+  } catch (e) { return 0; }
+}
+
+registerDailyQuestSaver(() => {
+  saveProgressToDesktop({ dailyQuest: getDailyQuestState() });
+});
+
+function saveProgressPatch(patch = {}) {
+  const profile = getProfile();
+  saveProgressToDesktop(Object.assign({}, patch, { playerId: profile.playerId, nickname: profile.nickname }));
+}
 
 if (i18n.lang === 'en') {
   document.documentElement.lang = 'en';
@@ -256,7 +276,8 @@ function saveBest(meters) {
   if (floored > loadBest()) {
     localStorage.setItem(ENDLESS_BEST_KEY, String(floored));
     endlessBest = Math.max(endlessBest, floored);
-    saveProgressToDesktop({ endlessBest: floored });
+    saveProgressPatch({ endlessBest: floored });
+    submitPlayerScore({ endlessBest: floored, totalStars: getTotalStarsCount() });
   }
 }
 
@@ -265,12 +286,24 @@ function commitBestIfAhead(meters) {
   if (floored <= endlessBest) return;
   endlessBest = floored;
   localStorage.setItem(ENDLESS_BEST_KEY, String(floored));
-  saveProgressToDesktop({ endlessBest: floored });
+  saveProgressPatch({ endlessBest: floored });
+  submitPlayerScore({ endlessBest: floored, totalStars: getTotalStarsCount() });
 }
 
 async function loadProgressFromDesktop() {
   try {
     const data = await window.pywebview?.api?.load_settings?.();
+
+    if (data && typeof data === 'object') {
+      if (typeof data.playerId === 'string' && data.playerId) {
+        try {
+          const profile = getProfile();
+          profile.playerId = data.playerId;
+          localStorage.setItem('drunkdelivery-profile', JSON.stringify(profile));
+        } catch (e) {}
+      }
+    }
+
     if (!data || typeof data !== 'object') return;
 
     let all;
@@ -301,10 +334,14 @@ async function loadProgressFromDesktop() {
     }
 
     if (typeof data.nickname === 'string' && data.nickname.trim()) {
+      setPlayerNickname(data.nickname);
       ui.setNickname(data.nickname);
       localStorage.setItem('drunkdelivery-nickname', ui.getNickname());
       multiplayer.setNickname(ui.getNickname());
     }
+
+    renderProfileBadge();
+    if (!getProfile().nickname) ensurePlayerNickname();
 
     const coins = parseInt(data.coins, 10);
     if (Number.isFinite(coins) && coins >= 0) {
@@ -324,6 +361,11 @@ async function loadProgressFromDesktop() {
       }
       localStorage.setItem('drunkdelivery-stars', JSON.stringify(localStars));
       all.stars = localStars;
+    }
+
+    const totalStarsOnLoad = getTotalStarsCount();
+    if (endlessBest > 0 || totalStarsOnLoad > 0) {
+      submitPlayerScore({ endlessBest, totalStars: totalStarsOnLoad });
     }
 
     syncCoinsFromStorage();
@@ -350,6 +392,10 @@ async function loadProgressFromDesktop() {
       loadAchievementsFromDesktop(data.achievements);
     }
 
+    if (data.dailyQuest && typeof data.dailyQuest === 'object') {
+      setDailyQuestState(data.dailyQuest);
+    }
+
     if (Array.isArray(data.secrets) && data.secrets.length > 0) {
       const valid = data.secrets.filter((i) => Number.isInteger(i) && i >= 0 && i <= 11);
       if (valid.length > 0) {
@@ -362,6 +408,33 @@ async function loadProgressFromDesktop() {
     }
 
     syncShopFromDesktop(data);
+
+    if (data.outfits && typeof data.outfits === 'object') {
+      const owned = Array.isArray(data.outfits.owned) ? data.outfits.owned : ['standard'];
+      const equipped = data.equippedOutfit || data.selectedOutfit || data.outfits.equipped;
+      localStorage.setItem('drunkdelivery-outfit', JSON.stringify({ owned, equipped }));
+      if (equipped && equipped !== 'standard') {
+        localStorage.setItem('drunkdelivery-outfit-selected', equipped);
+      }
+    }
+
+    if (Array.isArray(data.hats)) {
+      const shopRaw = JSON.parse(localStorage.getItem('drunkdelivery-shop') || '{}');
+      shopRaw.ownedHats = data.hats;
+      localStorage.setItem('drunkdelivery-shop', JSON.stringify(shopRaw));
+    }
+    if (typeof data.equippedHat === 'string') {
+      const shopRaw = JSON.parse(localStorage.getItem('drunkdelivery-shop') || '{}');
+      shopRaw.equippedHat = data.equippedHat;
+      localStorage.setItem('drunkdelivery-shop', JSON.stringify(shopRaw));
+    }
+
+    if (courier) {
+      courier.setHat(getShopBonuses().equippedHat);
+      const outfitId = loadSelectedOutfitId();
+      applySkinToModel(courier, loadSelectedSkinId());
+      if (courier.applyOutfit) courier.applyOutfit(outfitId, getShopBonuses().equippedHat);
+    }
 
     localStorage.setItem('drunkdelivery-settings', JSON.stringify(all));
   } catch (e) {}
@@ -378,7 +451,10 @@ const ui = new UI({
   onNextLevel: () => startLevel((currentLevelIndex + 1) % LEVELS.length),
   onEndless: () => startEndless(),
   onSkinSelect: (skinId) => {
-    if (courier) applySkinToModel(courier, skinId);
+    if (courier) {
+      courier.applyOutfit('standard');
+      applySkinToModel(courier, skinId);
+    }
   },
   onNicknameChange: (nick) => {
     multiplayer.setNickname(nick);
@@ -515,7 +591,12 @@ const mainMenu = new MainMenu({
     } catch (e) {}
     openShopModal({
       onUpdate: () => {
-        if (courier) courier.setHat(getShopBonuses().equippedHat);
+        if (courier) {
+          courier.setHat(getShopBonuses().equippedHat);
+          const outfitId = loadSelectedOutfitId();
+          applySkinToModel(courier, loadSelectedSkinId());
+          if (courier.applyOutfit) courier.applyOutfit(outfitId);
+        }
         try {
           const shopRaw = JSON.parse(localStorage.getItem('drunkdelivery-shop')) || {};
           const ownedNow = Array.isArray(shopRaw.ownedHats) ? shopRaw.ownedHats : [];
@@ -555,6 +636,8 @@ function openMainMenu() {
   gameOver = false;
   ui.showHotPotatoButton?.(false);
   mainMenu.open();
+  renderProfileBadge();
+  renderDailyQuestCard();
 }
 
 function setup() {
@@ -620,6 +703,7 @@ function startRampPark() {
 
   courier = new Courier(scene, world);
   applySkinToModel(courier, loadSelectedSkinId());
+  if (courier.applyOutfit) courier.applyOutfit(loadSelectedOutfitId(), getShopBonuses().equippedHat);
   courier.setHat(getShopBonuses().equippedHat);
   courier.physicsBody.position.x = -1.5;
   multiplayer.setLocalCourier(courier);
@@ -658,6 +742,7 @@ function pickCargoType(level, endless) {
 function finishStart(level, endless) {
   courier = new Courier(scene, world);
   applySkinToModel(courier, loadSelectedSkinId());
+  if (courier.applyOutfit) courier.applyOutfit(loadSelectedOutfitId(), getShopBonuses().equippedHat);
   courier.setHat(getShopBonuses().equippedHat);
   const spawnX = multiplayer.role === 'guest' ? 1.5 : -1.5;
   courier.physicsBody.position.x = spawnX;
@@ -817,6 +902,11 @@ function endGame(won) {
     const remaining = pizzaStack ? pizzaStack.remaining : 0;
     const total = pizzaStack ? pizzaStack.total : 4;
     markLevelCleared(currentLevelIndex);
+    updateQuestProgress('levels', 1);
+    if (remaining === total) {
+      updateQuestProgress('clean_level', 1);
+      renderDailyQuestCard();
+    }
     const unlockedLevel = Math.max(getLevelsCleared(), currentLevelIndex + 1);
     localStorage.setItem('drunkdelivery-levels-cleared', String(unlockedLevel));
     const stars = remaining === total ? 3 : (remaining >= Math.ceil(total / 2) ? 2 : 1); saveLevelStars(currentLevelIndex, stars);
@@ -828,7 +918,8 @@ function endGame(won) {
       addCoins(levelCoinsEarned - getCoins());
     }
     ui.setCoins(getCoins());
-    saveProgressToDesktop({ coins: getCoins() });
+    saveProgressPatch({ coins: getCoins() });
+    submitPlayerScore({ endlessBest, totalStars: getTotalStarsCount() });
     unlockAchievement('first_win');
     if (stars === 3) unlockAchievement('three_stars');
     if (LEVELS[currentLevelIndex].cyber || currentLevelIndex === 7) unlockAchievement('beat_cyber_boss');
@@ -896,6 +987,7 @@ function animate() {
     courier.setGrounded(checkGrounded());
     if (input.consumeJump()) {
       courier.jump();
+      updateQuestProgress('jumps', 1);
       audio.step();
     }
 
@@ -1236,6 +1328,7 @@ function animate() {
     if (coinsPickups?.checkPickup(courier.physicsBody.position)) {
       addCoins(1);
       levelCoinsEarned += 1;
+      updateQuestProgress('coins', 1);
       ui.setCoins(getCoins());
       saveProgressToDesktop();
       audio.coinSound();
@@ -1244,6 +1337,7 @@ function animate() {
       secrets.update(dt, courier.physicsBody.position, () => {
         ui.setCoins(getCoins());
         saveProgressToDesktop();
+        updateQuestProgress('coins', 50);
         audio.coinSound();
         ui.flashBuff(i18n.translate('Секретная золотая посылка найдена! +50 🪙'));
       });
@@ -1264,6 +1358,7 @@ function animate() {
     const level = LEVELS[currentLevelIndex];
     if (endlessMode) {
       const meters = Math.max(0, -courier.position.z);
+      updateQuestProgress('endless', Math.floor(meters), true);
       commitBestIfAhead(meters);
       ui.setDistance(meters, endlessBest);
       if (meters >= 500) unlockAchievement('endless_500');
@@ -1448,6 +1543,8 @@ function ensureGameUiHidden() {
 function boot() {
   ensureGameUiHidden();
   mainMenu.open();
+  renderDailyQuestCard();
+  initAdminPanel({ onTeleport: (idx) => { multiplayer.disconnect?.(); showGameUi(); startLevel(idx); } });
   initMenuScene().then(() => {
     animate();
     if (i18n.lang === 'en') i18n.applyAll(document.body);

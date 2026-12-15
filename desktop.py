@@ -6,6 +6,7 @@ import json
 import uuid
 import shutil
 import hashlib
+import hmac
 import platform
 import zipfile
 import asyncio
@@ -390,6 +391,75 @@ def create_http_server():
 APP_DIR_FILE = os.path.join(APP_DIR, "settings.json")
 PROGRESS_FILE = os.path.join(APP_DIR, "progress.json")
 
+SECRET_SALT = b"DDS_v23_AntiCheat_99481_Key"
+PROGRESS_FIELDS = ("coins", "stars", "unlocked", "outfits", "hats", "achievements", "endlessBest", "maxLevel", "playerId", "equippedOutfit", "selectedOutfit")
+PROGRESS_FIELDS_V1 = ("coins", "stars", "unlocked", "outfits", "hats", "achievements", "endlessBest")
+PROGRESS_FIELDS_V2 = PROGRESS_FIELDS + ("dailyQuest",)
+
+
+def make_progress_sig_v1(data_dict):
+    sub = {k: data_dict[k] for k in PROGRESS_FIELDS_V1 if k in data_dict}
+    payload = json.dumps(sub, sort_keys=True, ensure_ascii=False)
+    return hmac.new(SECRET_SALT, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def make_progress_sig(data_dict):
+    sub = {k: data_dict[k] for k in PROGRESS_FIELDS_V2 if k in data_dict}
+    payload = json.dumps(sub, sort_keys=True, ensure_ascii=False)
+    return hmac.new(SECRET_SALT, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def make_progress_sig_legacy(data_dict):
+    sub = {k: data_dict[k] for k in PROGRESS_FIELDS if k in data_dict}
+    payload = json.dumps(sub, sort_keys=True, ensure_ascii=False)
+    return hmac.new(SECRET_SALT, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _write_settings_file(data):
+    with open(APP_DIR_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def _verify_settings_sig(data):
+    if not isinstance(data, dict) or not data:
+        return True
+    if ("coins" not in data) and ("stars" not in data):
+        return True
+    expected = make_progress_sig(data)
+    sig = data.get("sig")
+    if isinstance(sig, str):
+        if hmac.compare_digest(sig, expected):
+            return True
+        legacy_expected = make_progress_sig_legacy(data)
+        if hmac.compare_digest(sig, legacy_expected):
+            data["sig"] = expected
+            try:
+                _write_settings_file(data)
+            except OSError:
+                pass
+            return True
+        old_expected = make_progress_sig_v1(data)
+        if hmac.compare_digest(sig, old_expected):
+            data["sig"] = expected
+            try:
+                _write_settings_file(data)
+            except OSError:
+                pass
+            return True
+    data["coins"] = 0
+    data["stars"] = []
+    data["unlocked"] = 1
+    data["outfits"] = []
+    data["hats"] = []
+    data["maxLevel"] = 1
+    data.pop("sig", None)
+    data["sig"] = make_progress_sig(data)
+    try:
+        _write_settings_file(data)
+    except OSError:
+        pass
+    return False
+
 
 def _read_json_file(path):
     try:
@@ -404,9 +474,13 @@ def _read_json_file(path):
 
 def load_progress():
     settings_data = _read_json_file(APP_DIR_FILE)
+    tampered = not _verify_settings_sig(settings_data)
     progress_data = _read_json_file(PROGRESS_FILE)
     merged = dict(settings_data)
-    merged.update(progress_data)
+    if not tampered:
+        merged.update(progress_data)
+    if tampered:
+        merged["tampered"] = True
     return merged
 
 
@@ -432,9 +506,9 @@ def save_progress_file(data):
             except (TypeError, ValueError):
                 merged_val = new_val if isinstance(new_val, (int, float)) else settings_val
             settings_data[key] = merged_val
+            settings_data["sig"] = make_progress_sig(settings_data)
             try:
-                with open(APP_DIR_FILE, "w", encoding="utf-8") as f:
-                    json.dump(settings_data, f, ensure_ascii=False, indent=2)
+                _write_settings_file(settings_data)
             except OSError:
                 pass
     return ok
@@ -443,10 +517,14 @@ def save_progress_file(data):
 class Api:
     def load_settings(self):
         data = _read_json_file(APP_DIR_FILE)
+        tampered = not _verify_settings_sig(data)
         progress_data = _read_json_file(PROGRESS_FILE)
-        for key in ("coins", "stars"):
-            if key in progress_data:
-                data[key] = progress_data[key]
+        if not tampered:
+            for key in ("coins", "stars"):
+                if key in progress_data:
+                    data[key] = progress_data[key]
+        if tampered:
+            data["tampered"] = True
         return data
 
     def load_progress(self):
@@ -459,10 +537,22 @@ class Api:
         try:
             if not isinstance(data, dict):
                 return False
-            with open(APP_DIR_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            merged = dict(data)
+            merged["sig"] = make_progress_sig(merged)
+            _write_settings_file(merged)
             return True
         except OSError:
+            return False
+
+    ADMIN_PASSWORD_SHA256 = "d6ddc771cbb995470f90a555630340aeafb104f468a8617b4d9951e449af431e"
+
+    def verify_admin(self, password):
+        try:
+            if not isinstance(password, str) or not password:
+                return False
+            candidate = hashlib.sha256(password.encode("utf-8")).hexdigest()
+            return hmac.compare_digest(candidate, self.ADMIN_PASSWORD_SHA256)
+        except Exception:
             return False
 
     def _write_settings(self, data):

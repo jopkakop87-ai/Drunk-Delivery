@@ -1,6 +1,7 @@
 import { i18n, saveSettings, loadAllSettings, loadSettingsFromDesktop } from './i18n.js';
 import { SKINS, TRAILS, loadSelectedSkinId, saveSelectedSkinId, loadSelectedTrailId, saveSelectedTrailId } from './skins.js';
 import { SettingsUI } from './settings_ui.js';
+import { getProfile, setPlayerNickname } from './profile.js';
 
 const SKINS_CSS = `
 .skins-card { max-height: 85vh; overflow-y: auto; min-width: 420px; }
@@ -529,7 +530,7 @@ export class UI {
     nickInput.type = 'text';
     nickInput.maxLength = 14;
     nickInput.placeholder = i18n.translate('Nickname');
-    const savedNick = localStorage.getItem('drunkdelivery-nickname');
+    const savedNick = getProfile().nickname || localStorage.getItem('drunkdelivery-nickname');
     if (savedNick) {
       nickInput.value = String(savedNick).slice(0, 14);
     } else {
@@ -556,6 +557,7 @@ export class UI {
 
     const onNickChange = () => {
       const value = nickInput.value.trim().slice(0, 14);
+      setPlayerNickname(value);
       localStorage.setItem('drunkdelivery-nickname', value);
       saveSettings({ nickname: value });
       if (this._onNicknameChange) this._onNicknameChange(value);

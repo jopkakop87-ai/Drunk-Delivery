@@ -168,6 +168,7 @@ export function openShopModal({ onUpdate, onBack }) {
           btn.addEventListener('click', () => {
             d.equippedHat = h.id;
             saveShopData(d);
+            saveProgressToDesktop({ equippedHat: h.id, hats: d.ownedHats });
             render();
             onUpdate?.();
           });
@@ -179,6 +180,7 @@ export function openShopModal({ onUpdate, onBack }) {
               d.ownedHats.push(h.id);
               d.equippedHat = h.id;
               saveShopData(d);
+              saveProgressToDesktop({ equippedHat: h.id, hats: d.ownedHats });
               render();
               onUpdate?.();
             } else {
@@ -219,6 +221,7 @@ export function openShopModal({ onUpdate, onBack }) {
           Object.assign(btn.style, { background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
           btn.addEventListener('click', () => {
             selectOutfit(o.id);
+            saveProgressToDesktop({ equippedOutfit: o.id, outfits: { owned: loadOwnedOutfitIds(), equipped: o.id } });
             render();
             onUpdate?.();
           });
@@ -230,6 +233,7 @@ export function openShopModal({ onUpdate, onBack }) {
               buyOutfit(o.id);
               selectOutfit(o.id);
               saveShopData(loadShopData());
+              saveProgressToDesktop({ equippedOutfit: o.id, outfits: { owned: loadOwnedOutfitIds(), equipped: o.id } });
               refreshBalance();
               render();
               onUpdate?.();

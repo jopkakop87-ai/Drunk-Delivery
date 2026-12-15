@@ -1,5 +1,7 @@
 import { i18n } from './i18n.js';
 import { openLuckyWheelModal } from './wheel.js';
+import { openLeaderboardModal } from './leaderboard.js';
+import { renderDailyQuestCard } from './dailyQuest.js';
 
 export class MainMenu {
   constructor({ audio, onStartSingleplayer, onStartEndless, onRampPark, onMultiplayer, onShop, onSettings, onAchievements, multiplayer }) {
@@ -52,6 +54,7 @@ export class MainMenu {
         <button id="btn-shop">Shop</button>
         <button id="btn-wheel">${i18n.translate('Колесо удачи')}</button>
         <button id="btn-achievements">Achievements</button>
+        <button id="btn-leaderboard">${i18n.translate('🏆 Топ игроков')}</button>
         <button id="btn-menu-settings">Settings</button>
       </div>`;
 
@@ -62,6 +65,12 @@ export class MainMenu {
     if (hint) hint.style.display = 'none';
 
     overlay.appendChild(card);
+
+    const questContainer = document.createElement('div');
+    questContainer.id = 'daily-quest-container';
+    renderDailyQuestCard(questContainer);
+    card.appendChild(questContainer);
+
     document.body.appendChild(overlay);
     this._el = overlay;
 
@@ -196,6 +205,13 @@ export class MainMenu {
       });
     } else if (achBtn) {
       achBtn.style.display = 'none';
+    }
+
+    const leaderboardBtn = card.querySelector('#btn-leaderboard');
+    if (leaderboardBtn) {
+      leaderboardBtn.addEventListener('click', () => {
+        openLeaderboardModal();
+      });
     }
 
     card.querySelector('#btn-menu-settings').addEventListener('click', () => {
