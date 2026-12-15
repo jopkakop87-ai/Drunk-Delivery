@@ -161,7 +161,12 @@ def apply_update(url):
 
         _flatten_nested_dist()
     except Exception:
-        pass
+        try:
+            with open(os.path.join(APP_DIR, "update_error.log"), "a", encoding="utf-8") as f:
+                import traceback
+                f.write(f"[{threading.current_thread().name}] update failed\n{traceback.format_exc()}\n")
+        except OSError:
+            pass
 
 
 def start_update_thread():

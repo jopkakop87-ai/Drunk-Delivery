@@ -42,6 +42,8 @@ def pack():
     with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, _, files in os.walk(DIST_DIR):
             for name in files:
+                if name.lower().endswith(".exe"):
+                    continue
                 full = os.path.join(root, name)
                 rel = os.path.relpath(full, DIST_DIR)
                 zf.write(full, rel)
