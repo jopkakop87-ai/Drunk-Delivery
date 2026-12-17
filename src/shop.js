@@ -1,9 +1,49 @@
 import { saveProgressToDesktop, OUTFITS, loadOwnedOutfitIds, loadSelectedOutfitId, buyOutfit, selectOutfit } from './skins.js';
 import { getCoins, spendCoins } from './coins.js';
 import { i18n } from './i18n.js';
+import { VEHICLES, getVehicleById } from './vehicles.js';
 
 const SHOP_KEY = 'drunkdelivery-shop';
 const STARS_KEY = 'drunkdelivery-stars';
+
+export const PERKS = [
+  { id: 'coinMagnet', name: 'Магнит для монет', emoji: '🧲', cost: 300, desc: 'Притягивает монеты в радиусе 4.5' },
+  { id: 'pizzaGlue', name: 'Суперклей для коробок', emoji: '🍕', cost: 450, desc: '-35% раскачка и смещение стопки пицц' },
+  { id: 'rescueDrone', name: 'Спасательный дрон', emoji: '🚁', cost: 700, desc: 'Спасает 1 раз за заезд при падении' },
+];
+
+export function loadUnlockedPerks() {
+  try {
+    const settings = JSON.parse(localStorage.getItem('drunkdelivery-settings')) || {};
+    if (Array.isArray(settings.unlockedPerks)) return settings.unlockedPerks;
+  } catch (e) {}
+  const shop = loadShopData();
+  return Array.isArray(shop.unlockedPerks) ? shop.unlockedPerks : [];
+}
+
+export function hasPerk(id) {
+  return loadUnlockedPerks().includes(id);
+}
+
+function persistUnlockedPerks(ids) {
+  let settings = {};
+  try { settings = JSON.parse(localStorage.getItem('drunkdelivery-settings')) || {}; } catch (e) {}
+  settings.unlockedPerks = ids;
+  localStorage.setItem('drunkdelivery-settings', JSON.stringify(settings));
+  const shop = loadShopData();
+  shop.unlockedPerks = ids;
+  saveShopData(shop);
+}
+
+export function buyPerk(id) {
+  const perk = PERKS.find((p) => p.id === id);
+  if (!perk) return false;
+  const unlocked = loadUnlockedPerks();
+  if (unlocked.includes(id)) return false;
+  if (!spendCoins(perk.cost)) return false;
+  persistUnlockedPerks([...unlocked, id]);
+  return true;
+}
 
 export function loadShopData() {
   try {
@@ -12,10 +52,22 @@ export function loadShopData() {
       upgrades: { tray: false, boots: false, thermos: false, ...(raw.upgrades || {}) },
       ownedHats: Array.isArray(raw.ownedHats) && raw.ownedHats.length ? raw.ownedHats : ['none'],
       equippedHat: raw.equippedHat || 'none',
+      unlockedVehicles: Array.isArray(raw.unlockedVehicles) && raw.unlockedVehicles.length ? raw.unlockedVehicles : ['none'],
+      equippedVehicle: raw.equippedVehicle || 'none',
     };
   } catch (e) {
-    return { upgrades: {}, ownedHats: [], equippedHat: '' };
+    return { upgrades: {}, ownedHats: [], equippedHat: '', unlockedVehicles: ['none'], equippedVehicle: 'none' };
   }
+}
+
+export function loadUnlockedVehicles() {
+  return loadShopData().unlockedVehicles;
+}
+
+export function loadEquippedVehicleId() {
+  const d = loadShopData();
+  if (d.equippedVehicle !== 'none' && !d.unlockedVehicles.includes(d.equippedVehicle)) return 'none';
+  return d.equippedVehicle || 'none';
 }
 
 export function saveShopData(data) {
@@ -84,7 +136,7 @@ export function openShopModal({ onUpdate, onBack }) {
   Object.assign(tabsRow.style, { display: 'flex', gap: '8px' });
   let activeTab = 'upgrades';
   const tabBtns = [];
-  for (const [id, label] of [['upgrades', 'Улучшения'], ['hats', 'Шапки'], ['outfits', 'Костюмы']]) {
+  for (const [id, label] of [['upgrades', 'Улучшения'], ['perks', 'Перки'], ['hats', 'Шапки'], ['outfits', 'Костюмы'], ['vehicles', 'Транспорт']]) {
     const btn = document.createElement('button');
     btn.textContent = i18n.translate(label);
     Object.assign(btn.style, { flex: '1', padding: '10px 20px', border: 'none', borderRadius: '8px', background: id === activeTab ? '#ffb703' : '#e0e0e0', fontWeight: 'bold', cursor: 'pointer' });
@@ -142,6 +194,35 @@ export function openShopModal({ onUpdate, onBack }) {
         card.appendChild(btn);
         content.appendChild(card);
       }
+    } else if (activeTab === 'perks') {
+      const unlocked = loadUnlockedPerks();
+      for (const p of PERKS) {
+        const card = document.createElement('div');
+        Object.assign(card.style, { background: '#f9fafb', borderRadius: '12px', padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' });
+        const info = document.createElement('div');
+        Object.assign(info.style, { flex: '1' });
+        info.innerHTML = `<div style="font-size: 20px; font-weight: bold;">${p.emoji} ${i18n.translate(p.name)}</div><div style="font-size: 13px; color: #6b7280;">${i18n.translate(p.desc)}</div>`;
+        const btn = document.createElement('button');
+        if (unlocked.includes(p.id)) {
+          btn.textContent = i18n.translate('Куплено');
+          Object.assign(btn.style, { background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+        } else {
+          btn.textContent = i18n.translate(`Купить (${p.cost})`);
+          Object.assign(btn.style, { background: '#ffb703', color: '#1f2937', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+          btn.addEventListener('click', () => {
+            if (buyPerk(p.id)) {
+              refreshBalance();
+              render();
+              onUpdate?.();
+            } else {
+              alert(i18n.translate('Недостаточно монет'));
+            }
+          });
+        }
+        card.appendChild(info);
+        card.appendChild(btn);
+        content.appendChild(card);
+      }
     } else if (activeTab === 'hats') {
       const hats = [
         { id: 'none', name: 'Без шапки', emoji: '🚫' },
@@ -181,6 +262,54 @@ export function openShopModal({ onUpdate, onBack }) {
               d.equippedHat = h.id;
               saveShopData(d);
               saveProgressToDesktop({ equippedHat: h.id, hats: d.ownedHats });
+              render();
+              onUpdate?.();
+            } else {
+              alert(i18n.translate('Недостаточно монет'));
+            }
+          });
+        }
+        card.appendChild(info);
+        if (btn.textContent) card.appendChild(btn);
+        content.appendChild(card);
+      }
+    } else if (activeTab === 'vehicles') {
+      const d = loadShopData();
+      for (const v of VEHICLES) {
+        const card = document.createElement('div');
+        Object.assign(card.style, { background: '#f9fafb', borderRadius: '12px', padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' });
+        const info = document.createElement('div');
+        Object.assign(info.style, { flex: '1' });
+        const stats = [];
+        if (v.speedMult !== 1) stats.push(`${i18n.translate('Скорость')}: ×${v.speedMult}`);
+        if (v.jumpMult !== 1) stats.push(`${i18n.translate('Прыжок')}: ×${v.jumpMult}`);
+        if (v.wobbleMult > 1) stats.push(`${i18n.translate('Раскачка пицц')}: +${Math.round((v.wobbleMult - 1) * 100)}%`);
+        info.innerHTML = `<div style="font-size: 20px; font-weight: bold;">${v.emoji} ${i18n.translate(v.name)}</div>` +
+          (stats.length ? `<div style="font-size: 13px; color: #6b7280;">${stats.join(' · ')}</div>` : '');
+        const btn = document.createElement('button');
+        if (d.equippedVehicle === v.id) {
+          btn.textContent = i18n.translate('Надето');
+          Object.assign(btn.style, { background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+        } else if (d.unlockedVehicles.includes(v.id)) {
+          btn.textContent = i18n.translate('Надеть');
+          Object.assign(btn.style, { background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+          btn.addEventListener('click', () => {
+            d.equippedVehicle = v.id;
+            saveShopData(d);
+            saveProgressToDesktop({ equippedVehicle: v.id, unlockedVehicles: d.unlockedVehicles });
+            render();
+            onUpdate?.();
+          });
+        } else if (v.cost > 0) {
+          btn.textContent = i18n.translate(`Купить (${v.cost})`);
+          Object.assign(btn.style, { background: '#ffb703', color: '#1f2937', border: 'none', borderRadius: '8px', padding: '8px 16px', fontWeight: 'bold' });
+          btn.addEventListener('click', () => {
+            if (spendCoins(v.cost)) {
+              d.unlockedVehicles.push(v.id);
+              d.equippedVehicle = v.id;
+              saveShopData(d);
+              saveProgressToDesktop({ equippedVehicle: v.id, unlockedVehicles: d.unlockedVehicles });
+              refreshBalance();
               render();
               onUpdate?.();
             } else {

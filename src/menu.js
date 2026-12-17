@@ -1,6 +1,7 @@
 import { i18n } from './i18n.js';
 import { openLuckyWheelModal } from './wheel.js';
 import { openLeaderboardModal } from './leaderboard.js';
+import { FriendsModal } from './friends.js';
 import { renderDailyQuestCard } from './dailyQuest.js';
 
 export class MainMenu {
@@ -55,6 +56,7 @@ export class MainMenu {
         <button id="btn-wheel">${i18n.translate('Колесо удачи')}</button>
         <button id="btn-achievements">Achievements</button>
         <button id="btn-leaderboard">${i18n.translate('🏆 Топ игроков')}</button>
+        <button id="btn-friends">👥 Друзья<span class="friends-badge hidden"></span></button>
         <button id="btn-menu-settings">Settings</button>
       </div>`;
 
@@ -114,7 +116,19 @@ export class MainMenu {
         background: #ffc93c;
       }
     `;
+    
     document.head.appendChild(style);
+
+    const btnStyle = document.createElement('style');
+    btnStyle.id = 'friends-btn-style';
+    btnStyle.textContent = `
+      #btn-friends { position: relative; }
+      .friends-badge { 
+        position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; border-radius: 9px;
+        background: #ef4444; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 5px;
+      }
+    `;
+    document.head.appendChild(btnStyle);
 
     const hud = document.getElementById('hud');
     if (hud) hud.style.setProperty('display', 'none', 'important');
@@ -214,6 +228,16 @@ export class MainMenu {
       });
     }
 
+    const friendsBtn = card.querySelector('#btn-friends');
+    if (friendsBtn) {
+      this._updateFriendsBadge(friendsBtn);
+      friendsBtn.addEventListener('click', async () => {
+        const modal = new FriendsModal();
+        await modal.open();
+        this._updateFriendsBadge(friendsBtn);
+      });
+    }
+
     card.querySelector('#btn-menu-settings').addEventListener('click', () => {
       if (this.onSettings) this.onSettings();
     });
@@ -266,5 +290,25 @@ export class MainMenu {
     if (this.audio && typeof this.audio.setMenuMode === 'function') {
       this.audio.setMenuMode(false);
     }
+  }
+
+  async _updateFriendsBadge(btn) {
+    try {
+      const api = window.pywebview?.api;
+      if (!api || !api.get_friends_data) return;
+      
+      const data = await api.get_friends_data();
+      const badge = btn.querySelector('.friends-badge');
+      
+      if (badge) {
+        const count = data.incoming_requests?.length || 0;
+        if (count > 0) {
+          badge.textContent = count;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+    } catch (e) {}
   }
 }

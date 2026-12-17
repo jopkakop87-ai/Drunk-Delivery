@@ -23,9 +23,12 @@ import { i18n } from './i18n.js';
 import { MainMenu } from './menu.js';
 import { openLevelSelect, saveLevelStars } from './level_select.js';
 import { applySkinToModel, markLevelCleared, loadSelectedSkinId, saveProgressToDesktop, getLevelsCleared, getSkinById, loadSelectedTrailId, getTrailById, loadSelectedOutfitId, loadOwnedOutfitIds } from './skins.js';
-import { getShopBonuses, syncShopFromDesktop, openShopModal } from './shop.js';
+import { getShopBonuses, syncShopFromDesktop, openShopModal, loadEquippedVehicleId, hasPerk } from './shop.js';
+import { getVehicleById } from './vehicles.js';
+import { setVehicleOnModel, updateVehicleRig, applyVehiclePose } from './player.js';
 import { unlockAchievement, loadAchievementsFromDesktop, openAchievementsModal } from './achievements.js';
 import { CyberBoss } from './cyber_boss.js';
+import { InterceptorDrone } from './interceptor_drone.js';
 import { RampParkMode } from './ramp_park.js';
 import { SecretManager } from './secrets.js';
 import { getProfile, setPlayerNickname, ensurePlayerNickname, renderProfileBadge } from './profile.js';
@@ -57,9 +60,11 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 600);
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+let shadowNeedsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 document.body.appendChild(renderer.domElement);
@@ -84,6 +89,8 @@ const trailParticles = [];
 let lastTrailSpawn = 0;
 const TRAIL_SPAWN_INTERVAL = 0.05;
 
+const sharedSphereGeo = new THREE.SphereGeometry(0.18, 6, 6);
+
 function spawnTrailParticle(trailId) {
   if (!courier || !courier.physicsBody) return;
   const p = courier.physicsBody.position;
@@ -96,7 +103,6 @@ function spawnTrailParticle(trailId) {
 
   let color = 0xffffff;
   let opacity = 0.6;
-  const size = 0.18;
 
   if (trail.id === 'dust') {
     color = trail.color;
@@ -110,13 +116,12 @@ function spawnTrailParticle(trailId) {
     opacity = 0.8;
   }
 
-  const geometry = new THREE.SphereGeometry(size, 8, 8);
   const material = new THREE.MeshBasicMaterial({ 
     color, 
     transparent: true, 
     opacity 
   });
-  const mesh = new THREE.Mesh(geometry, material);
+  const mesh = new THREE.Mesh(sharedSphereGeo, material);
   
   const moveLen = Math.hypot(v.x, v.z) || 1;
   const behindX = -v.x / moveLen * 0.3;
@@ -147,7 +152,6 @@ function updateTrailParticles() {
     
     if (age > particle.lifetime) {
       scene.remove(particle.mesh);
-      particle.mesh.geometry.dispose();
       particle.mesh.material.dispose();
       trailParticles.splice(i, 1);
       continue;
@@ -169,6 +173,11 @@ let courier, pizzaStack, obstacles, levelBuild, decor, energy, coinsPickups, pig
 let powerups = null;
 let secrets = null;
 let cyberBoss = null;
+let interceptorDrone = null;
+let droneFireHandled = false;
+let droneSpawnedInEndless = false;
+const DRONE_LEVEL_NUMBERS = [15, 20];
+const ENDLESS_DRONE_METERS = 150;
 let weather = null;
 let gameOver = false;
 let startTime = performance.now();
@@ -179,10 +188,90 @@ let manholeCooldown = 0;
 let dogCooldown = 0;
 let tumbleweedCooldown = 0;
 let pitCooldown = 0;
+let iceBarrierCooldown = 0;
+let snowRampCooldown = 0;
 let boostPadTime = 0;
+let laserCooldown = 0;
+let neonBoostTime = 0;
 let skateTime = 0;
 let magnetTime = 0;
+let rescueDroneReady = false;
+let perkCache = { coinMagnet: false, pizzaGlue: false, rescueDrone: false };
+
+function refreshPerkCache() {
+  perkCache.coinMagnet = hasPerk('coinMagnet');
+  perkCache.pizzaGlue = hasPerk('pizzaGlue');
+  perkCache.rescueDrone = hasPerk('rescueDrone');
+}
+
+function applyPizzaGlueDamping(dt) {
+  if (!perkCache.pizzaGlue || !pizzaStack) return;
+  const damp = Math.max(0, 1 - dt * (0.82 + (1 - 0.82) * 0.35));
+  for (const box of pizzaStack.boxes) {
+    if (!box.alive || !box.body || !box.body.mass) continue;
+    box.body.velocity.x *= damp;
+    box.body.velocity.z *= damp;
+    box.body.angularVelocity.scale(damp, box.body.angularVelocity);
+  }
+}
+
+function tryRescueDrone() {
+  if (!perkCache.rescueDrone || !rescueDroneReady || gameOver) return false;
+  rescueDroneReady = false;
+  const body = courier.physicsBody;
+  const progressZ = Math.max(-ROAD_LENGTH, Math.min(0, body.position.z));
+  body.position.set(0, Math.max(body.position.y, 1.5), progressZ);
+  body.velocity.set(0, 2, -2);
+  slowMoTime = 0;
+  pendingLose = false;
+  cam.shake(0.4, 0.3);
+  audio.tone(392, 0.3, { type: 'triangle', slideTo: 784, volume: 0.18 });
+  ui.flashBuff(i18n.translate('🚁 Спасательный дрон спас доставку!'));
+  return true;
+}
+
+function updateCoinMagnet(dt) {
+  if (!perkCache.coinMagnet || !coinsPickups) return;
+  const cp = courier.physicsBody.position;
+  for (const item of coinsPickups.items) {
+    if (item.taken) continue;
+    const pos = item.mesh.position;
+    const dx = cp.x - pos.x;
+    const dz = cp.z - pos.z;
+    const dy = Math.abs(cp.y + 0.6 - pos.y);
+    const distSq = dx * dx + dz * dz;
+    if (distSq > 4.5 * 4.5 || dy > 3) continue;
+    const dist = Math.sqrt(distSq) || 0.001;
+    const pullSpeed = Math.min(8, 2 + (4.5 - dist) * 2);
+    pos.x += (dx / dist) * pullSpeed * dt;
+    pos.z += (dz / dist) * pullSpeed * dt;
+    pos.y += ((cp.y + 0.6) - pos.y) * Math.min(1, dt * 4);
+    item.baseY = pos.y;
+  }
+}
 let skateMesh = null;
+let skateHidesVehicleRig = false;
+
+function restoreHiddenVehicleRig() {
+  if (skateHidesVehicleRig && courier?.vehicleRig) courier.vehicleRig.group.visible = true;
+  skateHidesVehicleRig = false;
+}
+
+function activateSkateBoost() {
+  const bonuses2 = getShopBonuses();
+  skateTime = 6 * bonuses2.buffDurationBonus;
+  audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
+  const equippedId = loadEquippedVehicleId();
+  if (equippedId && equippedId !== 'none' && courier?.vehicleRig) {
+    skateHidesVehicleRig = true;
+    courier.vehicleRig.group.visible = false;
+    addCoins(15);
+    ui.flashBuff(i18n.translate('🛹 СКЕЙТ-ТУРБО! +15 монет, x1.5 скорость'));
+  } else {
+    skateHidesVehicleRig = false;
+    ui.flashBuff('🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд');
+  }
+}
 let wasAirborne = false;
 let stepPhase = 0;
 let finishedFlag = false;
@@ -596,6 +685,7 @@ const mainMenu = new MainMenu({
           const outfitId = loadSelectedOutfitId();
           applySkinToModel(courier, loadSelectedSkinId());
           if (courier.applyOutfit) courier.applyOutfit(outfitId);
+          setVehicleOnModel(courier, loadEquippedVehicleId());
         }
         try {
           const shopRaw = JSON.parse(localStorage.getItem('drunkdelivery-shop')) || {};
@@ -669,6 +759,11 @@ function startLevel(index) {
     applyLevelAmbient(level);
   }
   finishStart(level, false);
+  
+  camera.position.set(0, 8, -5);
+  camera.lookAt(0, 1, -ROAD_LENGTH);
+  scene.updateMatrixWorld(true);
+  renderer.compile(scene, camera);
 }
 
 function startEndless() {
@@ -684,6 +779,11 @@ function startEndless() {
   endlessRoad = new EndlessRoad(scene, world, groundMat, `endless-${Date.now()}`);
   applyLevelAmbient(theme);
   finishStart(theme, true);
+  
+  camera.position.set(0, 8, -5);
+  camera.lookAt(0, 1, -ROAD_LENGTH);
+  scene.updateMatrixWorld(true);
+  renderer.compile(scene, camera);
 }
 
 const CARGO_TYPES = ['pizza', 'watermelon', 'aquarium', 'firework'];
@@ -705,6 +805,7 @@ function startRampPark() {
   applySkinToModel(courier, loadSelectedSkinId());
   if (courier.applyOutfit) courier.applyOutfit(loadSelectedOutfitId(), getShopBonuses().equippedHat);
   courier.setHat(getShopBonuses().equippedHat);
+  setVehicleOnModel(courier, loadEquippedVehicleId());
   courier.physicsBody.position.x = -1.5;
   multiplayer.setLocalCourier(courier);
 
@@ -731,6 +832,11 @@ function startRampPark() {
   if (confetti) { confetti.dispose(); confetti = null; }
   ui.setPizzas(4);
   ui.setCoins(getCoins());
+  
+  camera.position.set(0, 8, -5);
+  camera.lookAt(0, 1, -ROAD_LENGTH);
+  scene.updateMatrixWorld(true);
+  renderer.compile(scene, camera);
 }
 
 function pickCargoType(level, endless) {
@@ -744,6 +850,7 @@ function finishStart(level, endless) {
   applySkinToModel(courier, loadSelectedSkinId());
   if (courier.applyOutfit) courier.applyOutfit(loadSelectedOutfitId(), getShopBonuses().equippedHat);
   courier.setHat(getShopBonuses().equippedHat);
+  setVehicleOnModel(courier, loadEquippedVehicleId());
   const spawnX = multiplayer.role === 'guest' ? 1.5 : -1.5;
   courier.physicsBody.position.x = spawnX;
   multiplayer.setLocalCourier(courier);
@@ -800,9 +907,18 @@ function finishStart(level, endless) {
   if (level.cyber && !endless) {
     cyberBoss = new CyberBoss(scene, ROAD_LENGTH, level);
   }
+  interceptorDrone = null;
+  droneFireHandled = false;
+  droneSpawnedInEndless = !!endless;
+  if ((level.droneBoss || DRONE_LEVEL_NUMBERS.includes(currentLevelIndex + 1)) && !endless) {
+    interceptorDrone = new InterceptorDrone(scene);
+    ui.flashBuff(i18n.translate('🚁 Дрон-перехватчик на маршруте!'));
+  }
   ui.showRaceProgressBar(!!cyberBoss);
 
   gameOver = false;
+  refreshPerkCache();
+  rescueDroneReady = perkCache.rescueDrone;
   audio.setGameOverScreen(false);
   startTime = performance.now();
   levelCoinsEarned = 0;
@@ -812,10 +928,16 @@ function finishStart(level, endless) {
   dogCooldown = 0;
   tumbleweedCooldown = 0;
   pitCooldown = 0;
+  iceBarrierCooldown = 0;
+  snowRampCooldown = 0;
+  courier.onIce = !!level.ice && level.winterIce && !(courier.vehicleId === 'hoverboard');
   boostPadTime = 0;
+  laserCooldown = 0;
+  neonBoostTime = 0;
   skateTime = 0;
   magnetTime = 0;
   removeSkateMesh();
+  restoreHiddenVehicleRig();
   wasAirborne = false;
   finishedFlag = false;
   finishTimeSec = 0;
@@ -879,9 +1001,13 @@ function clearLevel() {
   if (coinsPickups) { coinsPickups.dispose(); coinsPickups = null; }
   if (pigeons) { pigeons.dispose(); pigeons = null; }
   if (cyberBoss) { cyberBoss.dispose(); cyberBoss = null; }
+  if (interceptorDrone) { interceptorDrone.dispose(); interceptorDrone = null; }
+  droneFireHandled = false;
+  droneSpawnedInEndless = false;
   if (powerups) { powerups.clear(); ui.updateRoadPowerups({}); }
   secrets?.clear();
   removeSkateMesh();
+  restoreHiddenVehicleRig();
   scene.remove(courier.group);
   world.removeBody(courier.physicsBody);
 }
@@ -959,6 +1085,9 @@ async function initMenuScene() {
 
   camera.position.set(0, 8, -15);
   camera.lookAt(0, 0, -ROAD_LENGTH);
+  
+  scene.updateMatrixWorld(true);
+  renderer.compile(scene, camera);
 }
 
 function animate() {
@@ -981,12 +1110,23 @@ function animate() {
     return;
   }
 
+  if (shadowNeedsUpdate) {
+    renderer.shadowMap.needsUpdate = true;
+    shadowNeedsUpdate = false;
+  }
+
   const bonuses = getShopBonuses();
+
+  const vehicleDef = getVehicleById(loadEquippedVehicleId());
+  courier.vehicleWobbleMult = perkCache.pizzaGlue ? (vehicleDef.wobbleMult || 1) * 0.65 : vehicleDef.wobbleMult;
 
   if (!gameOver) {
     courier.setGrounded(checkGrounded());
     if (input.consumeJump()) {
       courier.jump();
+      if (vehicleDef.jumpMult !== 1 && courier.physicsBody.velocity.y > 0) {
+        courier.physicsBody.velocity.y *= vehicleDef.jumpMult;
+      }
       updateQuestProgress('jumps', 1);
       audio.step();
     }
@@ -1036,6 +1176,16 @@ function animate() {
     courier.update(dt, input, cam.yaw);
 
     const MAX_HORIZONTAL_SPEED = 22;
+    if (vehicleDef.speedMult !== 1 && !gameOver) {
+      const v = courier.physicsBody.velocity;
+      const hv = Math.hypot(v.x, v.z);
+      const targetSpeed = (courier.energyTime > 0 ? 9 : 5.5) * vehicleDef.speedMult;
+      if (hv > 1 && hv < targetSpeed) {
+        const k = Math.min(targetSpeed / hv, MAX_HORIZONTAL_SPEED / hv);
+        v.x *= k;
+        v.z *= k;
+      }
+    }
 
     if (skateTime > 0) {
       const baseSpeed = courier.energyTime > 0 ? 9 : 5.5;
@@ -1044,6 +1194,18 @@ function animate() {
       const hv = Math.hypot(v.x, v.z);
       if (hv > 0.001 && hv < moveSpeed) {
         const k = Math.min(moveSpeed / hv, MAX_HORIZONTAL_SPEED / hv);
+        v.x *= k;
+        v.z *= k;
+      }
+    }
+
+    if (neonBoostTime > 0) {
+      neonBoostTime -= dt;
+      const boostSpeed = (courier.energyTime > 0 ? 9 : 5.5) * 2.4;
+      const v = courier.physicsBody.velocity;
+      const hv = Math.hypot(v.x, v.z);
+      if (hv > 0.001 && hv < boostSpeed) {
+        const k = Math.min(boostSpeed / hv, MAX_HORIZONTAL_SPEED / hv);
         v.x *= k;
         v.z *= k;
       }
@@ -1148,16 +1310,63 @@ function animate() {
       }
     }
 
+    iceBarrierCooldown -= dt;
+    const hitIce = obstacles?.checkIceBarrier(courier.position);
+    if (hitIce && iceBarrierCooldown <= 0) {
+      iceBarrierCooldown = 1.2;
+      const side = courier.physicsBody.position.x >= hitIce.x ? 1 : -1;
+      courier.applyKnockback(side * 7, 3, 4.5, 0.5);
+      cam.shake(0.6, 0.4);
+      audio.noise(0.25, { filterType: 'highpass', freq: 1800, slideTo: 500, volume: 0.22 });
+      ui.flashBuff(i18n.translate('🧊 Ледяной барьер!'));
+    }
+
+    snowRampCooldown -= dt;
+    if (snowRampCooldown <= 0 && courier.grounded && obstacles?.checkSnowRamp(courier.position)) {
+      snowRampCooldown = 1.2;
+      courier.physicsBody.velocity.y = 13;
+      courier.setGrounded(false);
+      wasAirborne = true;
+      audio.tone(300, 0.35, { type: 'sine', slideTo: 850, volume: 0.25 });
+      ui.flashBuff(i18n.translate('⛄ Снежный трамплин!'));
+    }
+
     boostPadTime -= dt;
     if (obstacles?.checkBoostPad(courier.position)) {
       if (boostPadTime <= 0) {
-        const v = courier.physicsBody.velocity;
-        const dirZ = -1;
-        v.z += dirZ * 6;
-        audio.tone(520, 0.3, { type: 'sawtooth', slideTo: 1400, volume: 0.2 });
-        ui.flashBuff(i18n.translate('⚡ БУСТ!'));
+        if (obstacles.config?.neonBoostPads) {
+          neonBoostTime = 1.5;
+          audio.tone(660, 0.35, { type: 'sawtooth', slideTo: 1800, volume: 0.22 });
+          ui.flashBuff(i18n.translate('🟣 НЕОН-БУСТ! x2.4 скорость, 1.5 сек'));
+        } else {
+          const v = courier.physicsBody.velocity;
+          const dirZ = -1;
+          v.z += dirZ * 6;
+          audio.tone(520, 0.3, { type: 'sawtooth', slideTo: 1400, volume: 0.2 });
+          ui.flashBuff(i18n.translate('⚡ БУСТ!'));
+        }
       }
-      boostPadTime = 0.8;
+      boostPadTime = obstacles.config?.neonBoostPads ? 1.6 : 0.8;
+    }
+
+    laserCooldown -= dt;
+    if (laserCooldown <= 0 && obstacles?.checkLaserHit(courier.position)) {
+      laserCooldown = 1.5;
+      const side = courier.physicsBody.position.x >= 0 ? -1 : 1;
+      courier.applyKnockback(side * 6, 3, 4, 0.5);
+      cam.shake(0.7, 0.45);
+      audio.tone(880, 0.2, { type: 'square', slideTo: 120, volume: 0.2 });
+      if (powerups?.hasShield()) {
+        ui.flashBuff(i18n.translate('🛡️ Щит спас груз от лазера!'));
+      } else {
+        for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
+          const box = pizzaStack.boxes[i];
+          if (!box.alive) continue;
+          pizzaStack.dropBox(box);
+          break;
+        }
+        ui.flashBuff(i18n.translate('🔴 Лазер! Коробка потеряна'));
+      }
     }
 
     if (wasAirborne && courier.grounded) {
@@ -1172,9 +1381,7 @@ function animate() {
 
     const picked = energy ? energy.check(courier.physicsBody.position) : null;
     if (picked === 'skateboard') {
-      skateTime = 6 * bonuses.buffDurationBonus;
-      audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
-      ui.flashBuff('🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд');
+      activateSkateBoost();
     } else if (picked === 'magnet') {
       magnetTime = 8 * bonuses.buffDurationBonus;
       audio.tone(330, 0.25, { type: 'triangle', slideTo: 660, volume: 0.18 });
@@ -1188,9 +1395,7 @@ function animate() {
 
     const powerUpType = obstacles?.checkPickup(courier.physicsBody.position);
     if (powerUpType === 'skateboard') {
-      skateTime = 6 * bonuses.buffDurationBonus;
-      audio.tone(440, 0.2, { type: 'square', slideTo: 880, volume: 0.18 });
-      ui.flashBuff('🛹 СКЕЙТБОРД! x1.5 скорость, 6 секунд');
+      activateSkateBoost();
     } else if (powerUpType === 'magnet') {
       magnetTime = 8 * bonuses.buffDurationBonus;
       audio.tone(330, 0.25, { type: 'triangle', slideTo: 660, volume: 0.18 });
@@ -1199,11 +1404,17 @@ function animate() {
 
     if (skateTime > 0) {
       skateTime -= dt;
-      if (!skateMesh) { skateMesh = buildSkateMesh(); scene.add(skateMesh); }
-      const bp = courier.physicsBody.position;
-      skateMesh.position.set(bp.x, Math.max(0.12, bp.y - 0.95), bp.z);
-      skateMesh.rotation.y = courier.facingYaw ?? 0;
-      if (skateTime <= 0) { skateTime = 0; removeSkateMesh(); }
+      if (!skateHidesVehicleRig && !skateMesh) { skateMesh = buildSkateMesh(); scene.add(skateMesh); }
+      if (skateMesh) {
+        const bp = courier.physicsBody.position;
+        skateMesh.position.set(bp.x, Math.max(0.12, bp.y - 0.95), bp.z);
+        skateMesh.rotation.y = courier.facingYaw ?? 0;
+      }
+      if (skateTime <= 0) {
+        skateTime = 0;
+        removeSkateMesh();
+        restoreHiddenVehicleRig();
+      }
     }
 
     if (magnetTime > 0) {
@@ -1278,6 +1489,7 @@ function animate() {
     updateTrailParticles();
 
     pizzaStack?.update();
+    applyPizzaGlueDamping(rawDt);
     obstacles?.setPlayerPos(courier.physicsBody.position);
     obstacles?.setSkateboard(skateTime > 0);
     obstacles?.update(dt);
@@ -1323,8 +1535,42 @@ function animate() {
       }
     }
 
+    if (interceptorDrone) {
+      const droneEvent = interceptorDrone.update(dt, courier.position, LEVELS[currentLevelIndex].roadWidth);
+      if (droneEvent === 'lock') {
+        audio.tone(1200, 0.5, { type: 'sine', slideTo: 300, volume: 0.16 });
+        ui.flashBuff(i18n.translate('🚁 Дрон-перехватчик прицеливается!'));
+      } else if (droneEvent === 'pulse' && !gameOver) {
+        cam.shake(0.5, 0.3);
+        audio.tone(160, 0.4, { type: 'sawtooth', slideTo: 50, volume: 0.28 });
+        if (interceptorDrone.inZone(courier.position)) {
+          courier.applyKnockback((Math.random() - 0.5) * 6, 7, 3, 0.4);
+          cam.shake(0.8, 0.5);
+          if (!tryRescueDrone()) {
+            for (let i = pizzaStack.boxes.length - 1; i >= 0; i--) {
+              const box = pizzaStack.boxes[i];
+              if (!box.alive) continue;
+              pizzaStack.dropBox(box);
+              break;
+            }
+            ui.flashBuff(i18n.translate('💥 Импульс дрона! Коробка потеряна'));
+          } else {
+            updateQuestProgress('coins', 0);
+          }
+        } else {
+          addCoins(15);
+          levelCoinsEarned += 15;
+          ui.setCoins(getCoins());
+          saveProgressToDesktop();
+          audio.coinSound();
+          ui.flashBuff(i18n.translate('Уклонение от дрона! +15 💰'));
+        }
+      }
+    }
+
     energy?.update(dt);
     coinsPickups?.update(dt);
+    updateCoinMagnet(rawDt);
     if (coinsPickups?.checkPickup(courier.physicsBody.position)) {
       addCoins(1);
       levelCoinsEarned += 1;
@@ -1361,9 +1607,14 @@ function animate() {
       updateQuestProgress('endless', Math.floor(meters), true);
       commitBestIfAhead(meters);
       ui.setDistance(meters, endlessBest);
+      if (!interceptorDrone && !droneSpawnedInEndless && meters >= ENDLESS_DRONE_METERS) {
+        droneSpawnedInEndless = true;
+        interceptorDrone = new InterceptorDrone(scene);
+        ui.flashBuff(i18n.translate('🚁 Дрон-перехватчик выехал на трассу!'));
+      }
       if (meters >= 500) unlockAchievement('endless_500');
     } else if (!level.bridge && courier.position.y < -6) {
-      endGame(false);
+      if (!tryRescueDrone()) endGame(false);
     } else if (courier.position.z < -ROAD_LENGTH) {
       if (rampPark) {
         confetti = new ConfettiBurst(scene, new THREE.Vector3(courier.position.x, Math.max(2.5, courier.position.y), courier.position.z), 50 + Math.floor(Math.random() * 31));
@@ -1489,6 +1740,23 @@ function animate() {
   }
 
   courier.syncMesh(time);
+  applyVehiclePose(courier, skateTime > 0);
+  if (courier.vehicleId && courier.vehicleId !== 'none' && !(skateTime > 0) && courier.limbs) {
+    const leftLeg = courier.limbs.leftLeg;
+    const rightLeg = courier.limbs.rightLeg;
+    const leftArm = courier.limbs.leftArm;
+    const rightArm = courier.limbs.rightArm;
+    if (leftLeg) leftLeg.rotation.x = 0;
+    if (rightLeg) rightLeg.rotation.x = 0;
+    if (courier.vehicleId === 'scooter' || courier.vehicleId === 'bmx') {
+      if (leftArm) { leftArm.rotation.x = 1.15; leftArm.position.z = -0.18; }
+      if (rightArm) { rightArm.rotation.x = 1.15; rightArm.position.z = -0.18; }
+    } else if (courier.vehicleId === 'hoverboard') {
+      if (leftArm) { leftArm.rotation.z = 0.35; leftArm.rotation.x = 0; }
+      if (rightArm) { rightArm.rotation.z = -0.35; rightArm.rotation.x = 0; }
+    }
+  }
+  updateVehicleRig(courier, dt, Math.hypot(courier.physicsBody.velocity.x, courier.physicsBody.velocity.z));
   if (dashLeanTime > 0) {
     const k = dashLeanTime / 0.35;
     courier.bodyMesh.rotation.x += (-0.28 * k - courier.bodyMesh.rotation.x) * Math.min(1, dt * 14);
@@ -1519,6 +1787,11 @@ function animate() {
   if (!gameOver && !endlessMode) ui.setTimer((performance.now() - startTime) / 1000);
 
   renderer.render(scene, camera);
+  
+  if (courier.physicsBody.velocity.length() > 2 || Math.abs(courier.physicsBody.position.y - courier.lastShadowY || 0) > 0.5) {
+    shadowNeedsUpdate = true;
+    courier.lastShadowY = courier.physicsBody.position.y;
+  }
 }
 
 window.addEventListener('resize', () => {

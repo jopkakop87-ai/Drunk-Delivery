@@ -1,7 +1,7 @@
 import { addCoins, getCoins } from './coins.js';
 import { SKINS, OUTFITS, TRAILS, saveProgressToDesktop } from './skins.js';
 
-const ADMIN_VERSION = 'v2.3.0';
+const ADMIN_VERSION = 'v3.0.0';
 const SESSION_KEY = 'drunkdelivery-admin-session';
 const LEADERBOARD_URL = 'https://drunk-delivery-default-rtdb.firebaseio.com/leaderboard.json';
 const FIREBASE_CONSOLE_URL = 'https://console.firebase.google.com/project/drunk-delivery/database/drunk-delivery-default-rtdb/data';
@@ -98,9 +98,9 @@ function openLoginModal() {
 }
 
 function unlockAllContent() {
-  localStorage.setItem('drunkdelivery-levels-cleared', '12');
+  localStorage.setItem('drunkdelivery-levels-cleared', '20');
   const stars = {};
-  for (let i = 0; i < 12; i++) stars[i] = 3;
+  for (let i = 0; i < 20; i++) stars[i] = 3;
   localStorage.setItem('drunkdelivery-stars', JSON.stringify(stars));
   try {
     const rawOutfits = JSON.parse(localStorage.getItem('drunkdelivery-outfit')) || {};
@@ -113,7 +113,7 @@ function unlockAllContent() {
     localStorage.setItem('drunkdelivery-shop', JSON.stringify({ ...rawShop, ownedHats: hats }));
   } catch (e) {}
   saveProgressToDesktop({
-    maxLevel: 12,
+    maxLevel: 20,
     outfits: { owned: OUTFITS.map((o) => o.id), equipped: loadCurrentOutfitId() },
     hats: ['none', 'chef', 'cowboy', 'propeller', 'crown'],
   });
@@ -182,10 +182,11 @@ function openAdminPanel() {
     <div class="dds-admin-title">🛠️ Админ-панель разработчика <span class="dds-admin-badge">${ADMIN_VERSION}</span></div>
     <p class="dds-admin-sub">Секретное меню. Монет сейчас: 🪙 ${getCoins()}</p>
     <button class="dds-admin-btn" id="dds-adm-coins">💰 +500 монет</button>
-    <button class="dds-admin-btn" id="dds-adm-unlock">🔓 Открыть все 12 уровней и все костюмы/шапки</button>
+    <button class="dds-admin-btn" id="dds-adm-unlock">🔓 Открыть все 20 уровней и все костюмы/шапки</button>
     <button class="dds-admin-btn" id="dds-adm-quest">🔄 Сбросить «Задание дня»</button>
     <button class="dds-admin-btn" id="dds-adm-top">🏆 Управление Глобальным топом</button>
-    <div class="dds-admin-sub" style="margin:14px 0 8px">⚡ Телепорт на уровень (1–12)</div>
+    <button class="dds-admin-btn" id="dds-adm-friend-sim">👤 Симулировать входящую заявку в друзья</button>
+    <div class="dds-admin-sub" style="margin:14px 0 8px">⚡ Телепорт на уровень (1–20)</div>
     <div class="dds-admin-teleport-grid" id="dds-adm-tp"></div>
     <div id="dds-adm-lb"></div>
     <div class="dds-admin-status" id="dds-adm-status"></div>
@@ -202,11 +203,27 @@ function openAdminPanel() {
       const sub = modal.querySelector('.dds-admin-sub');
       if (sub) sub.textContent = `Секретное меню. Монет сейчас: 🪙 ${sum}`;
     });
-    modal.querySelector('#dds-adm-unlock').addEventListener('click', () => { unlockAllContent(); setStatus('Все 12 уровней, костюмы и шапки открыты!'); });
+    modal.querySelector('#dds-adm-unlock').addEventListener('click', () => { unlockAllContent(); setStatus('Все 20 уровней, костюмы и шапки открыты!'); });
     modal.querySelector('#dds-adm-quest').addEventListener('click', () => { resetDailyQuest(); setStatus('Задание дня сброшено — будет сгенерировано заново'); });
     modal.querySelector('#dds-adm-top').addEventListener('click', () => { loadLeaderboard(modal.querySelector('#dds-adm-lb')); });
+    modal.querySelector('#dds-adm-friend-sim').addEventListener('click', async () => {
+      const api = window.pywebview?.api;
+      if (!api || !api.simulate_incoming_request) { setStatus('API недоступен (запустите через desktop.py)', false); return; }
+      setStatus('Симуляция...', true);
+      try {
+        const result = await api.simulate_incoming_request();
+        if (result && result.success === true) {
+          setStatus('✅ Заявка и друг добавлены — открой «👥 Друзья»');
+          document.dispatchEvent(new CustomEvent('friends-refresh'));
+        } else {
+          setStatus(result?.error || 'Ошибка симуляции', false);
+        }
+      } catch (e) {
+        setStatus('Ошибка симуляции', false);
+      }
+    });
     const tpGrid = modal.querySelector('#dds-adm-tp');
-    for (let i = 1; i <= 12; i++) {
+    for (let i = 1; i <= 20; i++) {
       const btn = document.createElement('button');
       btn.className = 'dds-admin-mini-btn';
       btn.textContent = `LVL ${i}`;
@@ -224,14 +241,19 @@ export function initAdminPanel({ onTeleport } = {}) {
   if (typeof onTeleport === 'function') teleportHandler = onTeleport;
   authorized = isSessionAuthorized();
   injectStyles();
-  document.addEventListener('keydown', (ev) => {
+  document.addEventListener('keydown', async (ev) => {
     if (ev.ctrlKey && ev.shiftKey && (ev.key === 'F12' || ev.code === 'F12')) {
       ev.preventDefault();
       ev.stopPropagation();
       if (overlayEl) { closeOverlay(); return; }
       if (!authorized) authorized = isSessionAuthorized();
-      if (authorized) openAdminPanel();
-      else openLoginModal();
+      if (authorized) { openAdminPanel(); return; }
+      try {
+        const api = window.pywebview?.api;
+        const unlocked = api?.is_admin_unlocked ? await api.is_admin_unlocked() : false;
+        if (unlocked === true) { markSessionAuthorized(); openAdminPanel(); return; }
+      } catch (e) {}
+      openLoginModal();
     }
   }, true);
 }

@@ -19,6 +19,14 @@ export const LEVELS = [
   { name: 'Ночной неон', roadWidth: 16, bridge: false, night: true, neonNight: true, barrelSpeed: 1.5, pigeonSpeed: 2.0, cargoType: 'neon_soda' },
   { name: 'Зимний гололёд', roadWidth: 13, bridge: false, night: false, ice: true, snow: true, barrelSpeed: 1.6, pigeonSpeed: 1.5, cargoType: 'aquarium' },
   { name: 'Кибер-магистраль', roadWidth: 18, bridge: false, night: true, highway: true, cyber: true, boss2: true, barrelSpeed: 1.7, pigeonSpeed: 1.9, cargoType: 'firework' },
+  { name: 'Ночной Кибер-Мегаполис I', roadWidth: 15, bridge: false, night: true, cyber: true, cyberMetropolis: true, laserGates: true, neonBoostPads: true, barrelSpeed: 1.6, pigeonSpeed: 2.0 },
+  { name: 'Ночной Кибер-Мегаполис II', roadWidth: 13, bridge: false, night: true, cyber: true, cyberMetropolis: true, laserGates: true, neonBoostPads: true, barrelSpeed: 1.8, pigeonSpeed: 2.2 },
+  { name: 'Ночной Кибер-Мегаполис III', roadWidth: 16, bridge: false, night: true, cyber: true, cyberMetropolis: true, laserGates: true, neonBoostPads: true, barrelSpeed: 2.0, pigeonSpeed: 2.4 },
+  { name: 'Ночной Кибер-Мегаполис IV', roadWidth: 12, bridge: false, night: true, cyber: true, cyberMetropolis: true, laserGates: true, neonBoostPads: true, barrelSpeed: 2.2, pigeonSpeed: 2.6 },
+  { name: 'Зимний Гололёд I', roadWidth: 14, bridge: false, night: false, ice: true, snow: true, winterIce: true, barrelSpeed: 1.5, pigeonSpeed: 1.3 },
+  { name: 'Зимний Гололёд II', roadWidth: 12, bridge: false, night: false, ice: true, snow: true, winterIce: true, barrelSpeed: 1.8, pigeonSpeed: 1.5, cargoType: 'aquarium' },
+  { name: 'Зимний Гололёд III', roadWidth: 10, bridge: true, night: false, ice: true, snow: true, winterIce: true, barrelSpeed: 2.0, pigeonSpeed: 1.8 },
+  { name: 'Метель', roadWidth: 13, bridge: false, night: true, ice: true, snow: true, winterIce: true, wind: true, barrelSpeed: 2.4, pigeonSpeed: 2.2, cargoType: 'firework' },
 ];
 
 export const ENDLESS_THEMES = [0, 3, 4, 5, 6, 1, 2];
@@ -38,6 +46,8 @@ function skyFor(scene, level) {
   let skyColor;
   if (level.roof) {
     skyColor = new THREE.Color(0xbfe8ff);
+  } else if (level.cyberMetropolis) {
+    skyColor = new THREE.Color(0x14062b);
   } else if (level.neonNight || (level.cyber && level.night)) {
     skyColor = new THREE.Color(0x060814);
   } else if (level.snow) {
@@ -54,8 +64,8 @@ function skyFor(scene, level) {
     skyColor = new THREE.Color(level.bridge ? 0xaee6f8 : 0x9fd8ff);
   }
   scene.background = skyColor;
-  if (level.neonNight || (level.cyber && level.night)) {
-    scene.fog = new THREE.FogExp2(0x060814, 0.008);
+  if (level.neonNight || level.cyberMetropolis || (level.cyber && level.night)) {
+    scene.fog = new THREE.FogExp2(level.cyberMetropolis ? 0x14062b : 0x060814, 0.009);
   } else {
     scene.fog = level.roof ? new THREE.Fog(skyColor, 50, 170) : new THREE.Fog(skyColor, level.night ? 40 : 60, level.night ? 120 : 160);
   }
@@ -64,9 +74,9 @@ function skyFor(scene, level) {
 
 function addLights(root, level) {
     const hemi = new THREE.HemisphereLight(
-      level.roof || level.ice ? 0xd8f0ff : level.snow ? 0xe6eef5 : level.night ? 0x2a3560 : level.desert ? 0xffe9c4 : 0xbfe3ff,
-      level.night ? 0x101820 : level.ice || level.snow ? 0xdfeaf2 : level.construction ? 0xa08a5e : level.desert ? 0xd9b072 : 0x7a9b5e,
-      level.night ? 0.35 : 0.7
+      level.cyberMetropolis ? 0x4a2a7e : level.roof || level.ice ? 0xd8f0ff : level.snow ? 0xe6eef5 : level.night ? 0x2a3560 : level.desert ? 0xffe9c4 : 0xbfe3ff,
+      level.cyberMetropolis ? 0x1a0b30 : level.night ? 0x101820 : level.ice || level.snow ? 0xdfeaf2 : level.construction ? 0xa08a5e : level.desert ? 0xd9b072 : 0x7a9b5e,
+      level.cyberMetropolis ? 0.3 : level.night ? 0.35 : 0.7
     );
   root.add(hemi);
 
@@ -90,6 +100,7 @@ export function roadColorFor(level) {
   if (level.snow) return 0xd8e6f0;
   if (level.ice) return 0xaee3f5;
   if (level.construction) return 0x7a6f5c;
+  if (level.cyberMetropolis) return 0x241b3a;
   if (level.neonNight) return 0x232338;
   if (level.highway) return 0x46464e;
   if (level.roof) return 0x5a5f6d;
@@ -141,7 +152,7 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
     const cyanMat = new THREE.MeshLambertMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 2.0 });
     const violetMat = new THREE.MeshLambertMaterial({ color: 0xa855f7, emissive: 0xa855f7, emissiveIntensity: 2.0 });
     for (const side of [-1, 1]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, length), side < 0 ? cyanMat : violetMat);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, length), side < 0 && !level.cyberMetropolis ? cyanMat : violetMat);
       strip.position.set(side * (roadWidth / 2 - 0.15), roadY + 0.06, zCenter);
       root.add(strip);
     }
@@ -155,7 +166,7 @@ function makeRoad(root, worldBodies, collidables, world, groundMat, level, lengt
         pole.position.set(x, 2.1, z);
         root.add(pole);
 
-        const lampColor = level.neonNight ? 0xa855f7 : 0x22d3ee;
+        const lampColor = level.cyberMetropolis ? 0xd946ef : level.neonNight ? 0xa855f7 : 0x22d3ee;
         const lamp = new THREE.Mesh(
           new THREE.SphereGeometry(0.45, 12, 10),
           new THREE.MeshLambertMaterial({ color: lampColor, emissive: lampColor, emissiveIntensity: 2.0 })

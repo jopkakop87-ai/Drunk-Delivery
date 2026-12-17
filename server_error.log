@@ -6,3 +6,6 @@ Traceback (most recent call last):
     raise RuntimeError(
 RuntimeError: asyncio.run() cannot be called from a running event loop
 
+[MainThread] Пакет websockets не установлен (ImportError)
+NoneType: None
+

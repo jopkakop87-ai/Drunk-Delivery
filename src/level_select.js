@@ -92,14 +92,24 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
     grid.textContent = '';
     const stars = loadStars();
     const cleared = getLevelsCleared();
+    if (cleared >= 12) levelsClearedUnlocked = true;
 
     levels.forEach((level, index) => {
       const prevStars = stars[index - 1] || 0;
-      const locked = !levelsClearedUnlocked && index > 0 && !(prevStars > 0 || index <= cleared);
+      const metropolisGate = level.cyberMetropolis ? cleared >= 12 : false;
+      const winterGate = level.winterIce ? cleared >= 16 : false;
+      const droneGate = (index + 1 === 20) ? cleared >= 19 : false;
+      const locked = metropolisGate
+        ? !levelsClearedUnlocked && cleared < 12
+        : winterGate
+          ? !(prevStars > 0 || index <= cleared)
+          : droneGate
+            ? !(prevStars > 0 || index <= cleared)
+            : !levelsClearedUnlocked && index > 0 && !(prevStars > 0 || index <= cleared);
 
       const cardEl = document.createElement('div');
       Object.assign(cardEl.style, {
-        background: locked ? '#e0e0e0' : '#f5f5f5',
+        background: level.winterIce ? '#e8f4fc' : (locked ? '#e0e0e0' : '#f5f5f5'),
         borderRadius: '12px',
         padding: '16px',
         cursor: locked ? 'not-allowed' : 'pointer',
@@ -111,7 +121,7 @@ export function openLevelSelect({ levels, onSelectLevel, onBack }) {
       });
 
       const num = document.createElement('div');
-      num.textContent = locked ? '🔒' : `${index + 1}`;
+      num.textContent = locked ? '🔒' : level.winterIce && index >= 16 ? `❄️ ${index + 1}` : (index + 1 === 20 ? `🚁 ${index + 1}` : `${index + 1}`);
       Object.assign(num.style, {
         fontSize: '24px',
         fontWeight: 'bold',

@@ -1,0 +1,86 @@
+{
+  "nickname": "ы",
+  "coins": 336,
+  "maxLevel": 18,
+  "stars": [
+    1
+  ],
+  "playerId": "usr_eq2q1tbwmxnrkezk",
+  "achievements": [
+    "first_win",
+    "manhole_fail"
+  ],
+  "volume": 0.5,
+  "lang": "en",
+  "secrets": [
+    1,
+    2
+  ],
+  "dailyQuest": {
+    "date": "2026-12-17",
+    "type": "coins",
+    "target": 76,
+    "progress": 12,
+    "reward": 142,
+    "titleRu": "Собери 76 монеток по дороге — карман звенит, курьер доволен!",
+    "titleEn": "Collect 76 coins on the road — jingle pockets, happy courier!",
+    "claimed": false
+  },
+  "unlocked": 1,
+  "outfits": {
+    "owned": [
+      "standard",
+      "cyber-neon",
+      "ninja",
+      "golden-vip"
+    ],
+    "equipped": "golden-vip"
+  },
+  "hats": [
+    "none",
+    "chef",
+    "cowboy",
+    "propeller",
+    "crown"
+  ],
+  "sig": "233361a43219fed675fa4db7162df01da7d3ceb46ed7182e3954d36d84c6093a",
+  "endlessBest": 9999,
+  "selectedOutfit": "golden-vip",
+  "equippedOutfit": "golden-vip",
+  "selectedTrail": "rainbow",
+  "shopData": {
+    "upgrades": {
+      "tray": false,
+      "boots": false,
+      "thermos": false
+    },
+    "ownedHats": [
+      "none",
+      "chef",
+      "cowboy",
+      "propeller",
+      "crown"
+    ],
+    "equippedHat": "none",
+    "unlockedVehicles": [
+      "none",
+      "scooter",
+      "bmx"
+    ],
+    "equippedVehicle": "none",
+    "unlockedPerks": [
+      "coinMagnet"
+    ]
+  },
+  "equippedHat": "none",
+  "equippedVehicle": "none",
+  "unlockedVehicles": [
+    "none",
+    "scooter",
+    "bmx"
+  ],
+  "unlockedPerks": [
+    "coinMagnet"
+  ],
+  "friendCode": "DDS-9E8B"
+}

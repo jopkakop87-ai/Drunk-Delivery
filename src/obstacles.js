@@ -45,6 +45,9 @@ export class Obstacles {
     this.tumbleweeds = [];
     this.pits = [];
     this.boostPads = [];
+    this.laserGates = [];
+    this.iceBarriers = [];
+    this.snowRamps = [];
     this.hasSkateboard = false;
 
     const roadWidth = config.roadWidth;
@@ -65,6 +68,12 @@ export class Obstacles {
     if (config.desert) this.buildTumbleweeds(world, roadWidth);
     if (config.construction && !this.endless) this.buildConstructionPits(roadWidth);
     if (config.boss2 && !this.endless) this.buildBoostPads(roadWidth);
+    if (config.neonBoostPads && !this.endless) this.buildNeonBoostPads(roadWidth);
+    if (config.laserGates) this.buildLaserGates(roadWidth);
+    if (config.winterIce && !this.endless) {
+      this.buildIceBarriers(world, roadWidth);
+      this.buildSnowRamps(roadWidth);
+    }
 
     this._windTime = 0;
     this._windPhase = this.rng() * Math.PI * 2;
@@ -365,6 +374,85 @@ export class Obstacles {
     return false;
   }
 
+  buildIceBarriers(world, roadWidth) {
+    const chunkMat = new THREE.MeshLambertMaterial({ color: 0x9fd8f0, transparent: true, opacity: 0.85 });
+    for (let z = -30; z > -116; z -= 24 + this.rng() * 20) {
+      const count = 1 + Math.floor(this.rng() * 2);
+      for (let i = 0; i < count; i++) {
+        const x = (this.rng() - 0.5) * roadWidth * 0.8;
+        const w = 1.4 + this.rng() * 1.6;
+        const h = 0.9 + this.rng() * 0.7;
+
+        const group = new THREE.Group();
+        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.5), chunkMat);
+        baseMesh.position.y = h / 2;
+        baseMesh.castShadow = true;
+        group.add(baseMesh);
+        const topGeo = new THREE.IcosahedronGeometry(0.4 + this.rng() * 0.3, 0);
+        const top = new THREE.Mesh(topGeo, chunkMat);
+        top.position.set((this.rng() - 0.5) * w * 0.6, h + 0.2, (this.rng() - 0.5) * 0.4);
+        group.add(top);
+        group.position.set(x, 0, z);
+        this.root.add(group);
+
+        const body = new CANNON.Body({ mass: 0 });
+        body.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, 0.3)));
+        body.position.set(x, h / 2, z);
+        world.addBody(body);
+        this.bodies.push(body);
+
+        this.iceBarriers.push({ x, z });
+      }
+    }
+    this._iceBarrierGeo = chunkMat;
+  }
+
+  checkIceBarrier(pos) {
+    for (const b of this.iceBarriers) {
+      const dx = pos.x - b.x;
+      const dz = pos.z - b.z;
+      if (dx * dx + dz * dz < 1.6 && pos.y < 1.2) return true;
+    }
+    return false;
+  }
+
+  buildSnowRamps(roadWidth) {
+    for (let z = -28; z > -118; z -= 30 + this.rng() * 24) {
+      const x = (this.rng() - 0.5) * roadWidth * 0.6;
+      const group = new THREE.Group();
+
+      const rampGeo = new THREE.BoxGeometry(2.6, 0.3, 2.0);
+      const rampMat = new THREE.MeshLambertMaterial({ color: 0xf4f9fc });
+      const ramp = new THREE.Mesh(rampGeo, rampMat);
+      ramp.position.y = 0.15;
+      ramp.rotation.x = -0.35;
+      ramp.castShadow = true;
+      group.add(ramp);
+
+      const pileMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      for (let i = 0; i < 4; i++) {
+        const puffGeo = new THREE.SphereGeometry(0.5 + this.rng() * 0.3, 8, 6);
+        const puff = new THREE.Mesh(puffGeo, pileMat);
+        puff.position.set((this.rng() - 0.5) * 2.4, 0.1 + this.rng() * 0.3, (this.rng() - 0.5) * 1.6);
+        group.add(puff);
+      }
+
+      group.position.set(x, 0, z);
+      this.root.add(group);
+
+      this.snowRamps.push({ x, z });
+    }
+  }
+
+  checkSnowRamp(pos) {
+    for (const r of this.snowRamps) {
+      const dx = pos.x - r.x;
+      const dz = pos.z - r.z;
+      if (dx * dx + dz * dz < 1.8 && pos.y < 0.9) return true;
+    }
+    return false;
+  }
+
   buildManholes(roadWidth) {
     const holeGeo = new THREE.CircleGeometry(0.85, 20);
     const lidGeo = new THREE.CylinderGeometry(0.95, 0.95, 0.1, 20);
@@ -494,6 +582,115 @@ export class Obstacles {
       if (dx * dx < 1.2 * 1.2 && Math.abs(dz) < 2 && pos.y < 0.9) return true;
     }
     return false;
+  }
+
+  buildNeonBoostPads(roadWidth) {
+    const padGeo = new THREE.PlaneGeometry(2.6, 4.5);
+    const arrowGeo = new THREE.BufferGeometry();
+    arrowGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -1.0, 0.01, -1.4, 1.0, 0.01, -1.4, 0, 0.01, 1.4,
+    ], 3));
+    const padMat = new THREE.MeshBasicMaterial({ color: 0xd946ef, transparent: true, opacity: 0.55 });
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0xf8e7ff, side: THREE.DoubleSide });
+
+    for (let z = -22; z > -116; z -= 24 + this.rng() * 14) {
+      const x = (this.rng() - 0.5) * roadWidth * 0.5;
+
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(x, 0.03, z);
+      this.root.add(pad);
+
+      for (let i = 0; i < 3; i++) {
+        const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+        arrow.position.set(x, 0.04 + i * 0.005, z - 1.6 + i * 1.6);
+        this.root.add(arrow);
+      }
+
+      const glow = new THREE.Mesh(
+        new THREE.PlaneGeometry(padGeo.parameters.width * 0.6, padGeo.parameters.height * 0.5),
+        new THREE.MeshBasicMaterial({ color: 0xd946ef, transparent: true, opacity: 0.35, depthWrite: false })
+      );
+      glow.rotation.x = -Math.PI / 2;
+      glow.position.set(x, 0.05, z);
+      glow.castShadow = false;
+      glow.receiveShadow = false;
+      this.root.add(glow);
+
+      this.boostPads.push({ x, z });
+    }
+    this._neonPadGeos = [padGeo, arrowGeo];
+  }
+
+  buildLaserGates(roadWidth) {
+    const postGeo = new THREE.CylinderGeometry(0.16, 0.2, 3.2, 10);
+    const postMat = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xff1744, emissive: 0xff1744, emissiveIntensity: 2.5 });
+    const beamGeo = new THREE.CylinderGeometry(0.05, 0.05, roadWidth - 2.4, 8);
+    const emitterMat = new THREE.MeshBasicMaterial({ color: 0xff1744 });
+
+    for (let z = -26; z > -114; z -= 22 + this.rng() * 12) {
+      const halfSpan = roadWidth / 2 - 1.2;
+      const group = new THREE.Group();
+
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(side * halfSpan, 1.6, z);
+        post.castShadow = true;
+        group.add(post);
+
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), capMat);
+        cap.position.set(side * halfSpan, 3.3, z);
+        cap.castShadow = false;
+        cap.receiveShadow = false;
+        group.add(cap);
+      }
+
+      const beamGroup = new THREE.Group();
+      for (const beamY of [0.6, 1.4, 2.2]) {
+        const beam = new THREE.Mesh(beamGeo, emitterMat.clone());
+        beam.rotation.z = Math.PI / 2;
+        beam.position.set(0, beamY, z);
+        beam.castShadow = false;
+        beam.receiveShadow = false;
+        beamGroup.add(beam);
+      }
+      group.add(beamGroup);
+      beamGroup.visible = false;
+      this.root.add(group);
+
+      this.laserGates.push({
+        z,
+        halfSpan,
+        beamGroup,
+        period: 2.4 + this.rng() * 1.6,
+        onTime: 1.0 + this.rng() * 0.5,
+        phase: this.rng() * 3,
+        active: false,
+      });
+    }
+    this._laserGeos = [postGeo, beamGeo];
+  }
+
+  updateLasers(dt) {
+    if (!this.laserGates.length) return;
+    this._laserT = (this._laserT || 0) + dt;
+    for (const gate of this.laserGates) {
+      const t = (this._laserT + gate.phase) % gate.period;
+      const active = t < gate.onTime;
+      if (active !== gate.active) {
+        gate.active = active;
+        gate.beamGroup.visible = active;
+      }
+    }
+  }
+
+  checkLaserHit(pos) {
+    for (const gate of this.laserGates) {
+      if (!gate.active) continue;
+      if (Math.abs(pos.z - gate.z) < 0.9 && Math.abs(pos.x) < gate.halfSpan + 0.4 && pos.y < 2.6) return gate;
+    }
+    return null;
   }
 
   buildPowerUps(roadWidth) {
@@ -701,6 +898,7 @@ export class Obstacles {
       this.updateDogs(dt, this._playerPos);
     }
     if (this.tumbleweeds.length) this.updateTumbleweeds(dt);
+    this.updateLasers(dt);
     if (this.config.wind) this.updateWind(dt);
   }
 
@@ -838,6 +1036,9 @@ export class Obstacles {
     for (const g of this._powerUpGeos ?? []) g.dispose();
     for (const g of this._pitGeos ?? []) g.dispose();
     for (const g of this._boostPadGeos ?? []) g.dispose();
+    for (const g of this._neonPadGeos ?? []) g.dispose();
+    for (const g of this._laserGeos ?? []) g.dispose();
+    if (this._iceBarrierGeo && this._iceBarrierGeo.dispose) this._iceBarrierGeo.dispose();
     this.barrels.length = 0;
     this.bananas.length = 0;
     this.cars.length = 0;
@@ -848,5 +1049,8 @@ export class Obstacles {
     this.tumbleweeds.length = 0;
     this.pits.length = 0;
     this.boostPads.length = 0;
+    this.laserGates.length = 0;
+    this.iceBarriers.length = 0;
+    this.snowRamps.length = 0;
   }
 }

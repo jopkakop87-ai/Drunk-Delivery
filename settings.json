@@ -1,48 +1,8 @@
 {
-  "nickname": "ы",
-  "coins": 0,
-  "maxLevel": 12,
-  "stars": [],
-  "playerId": "usr_eq2q1tbwmxnrkezk",
-  "achievements": [
-    "first_win",
-    "manhole_fail"
-  ],
+  "playerId": "usr_icc9okhwmxrsbrjw",
+  "nickname": "ыв",
+  "sig": "b4395a6c78afaa7c280437be2fd276aa3a452d8ac51dc7f02faf700386d61477",
+  "friendCode": "DDS-6U8P",
   "volume": 0.5,
-  "lang": "en",
-  "secrets": [
-    1
-  ],
-  "dailyQuest": {
-    "date": "2026-12-15",
-    "type": "jumps",
-    "target": 17,
-    "progress": 17,
-    "reward": 124322,
-    "titleRu": "Прыгай 17 раз за доставку — гравитация не твой босс!",
-    "titleEn": "Jump 17 times during deliveries — gravity is not your boss!",
-    "claimed": true
-  },
-  "unlocked": 1,
-  "outfits": {
-    "owned": [
-      "standard",
-      "cyber-neon",
-      "ninja",
-      "golden-vip"
-    ],
-    "equipped": "golden-vip"
-  },
-  "hats": [
-    "none",
-    "chef",
-    "cowboy",
-    "propeller",
-    "crown"
-  ],
-  "sig": "d9240738679154f5c8cb7b30cf50aafa7794e3ed446669deb1a7ff1dfbb73bd2",
-  "endlessBest": 9999,
-  "selectedOutfit": "golden-vip",
-  "equippedOutfit": "golden-vip",
-  "selectedTrail": "rainbow"
+  "lang": "en"
 }

@@ -374,7 +374,8 @@ export class Courier {
       if (move.lengthSq() > 0 && this.tumbleTime <= 0) {
         move.normalize().multiplyScalar(speed);
         const v = body.velocity;
-        const blend = Math.min(1, dt * 6);
+        const blendBase = Math.min(1, dt * 6);
+        const blend = this.onIce ? Math.min(1, dt * (this.vehicleId === 'hoverboard' ? 5 : 2)) : blendBase;
         v.x += (move.x - v.x) * blend;
         v.z += (move.z - v.z) * blend;
 
@@ -384,11 +385,11 @@ export class Courier {
           const a = Math.random() * Math.PI * 2;
           this.drunkDir.set(Math.cos(a), Math.sin(a));
         }
-        const wobbleScale = this.energyTime > 0 ? 2 : 1;
+        const wobbleScale = (this.energyTime > 0 ? 2 : 1) * (this.vehicleWobbleMult || 1);
         body.applyForce(new CANNON.Vec3(this.drunkDir.x * 9 * wobbleScale, 0, this.drunkDir.y * 9 * wobbleScale), body.position);
         this.walkPhase += dt * 10;
       } else {
-        const damp = Math.max(0, 1 - dt * 4);
+        const damp = Math.max(0, 1 - dt * (this.onIce && this.vehicleId !== 'hoverboard' ? 0.8 : 4));
         body.velocity.x *= damp;
         body.velocity.z *= damp;
         this.walkPhase += dt * 2.5;

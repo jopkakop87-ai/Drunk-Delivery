@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applySkinToModel, saveSelectedSkinId } from './skins.js';
+import { createVehicleMesh, getVehicleById } from './vehicles.js';
 
 const _baseApplySkinToModel = applySkinToModel;
 function applySkinThenOutfit(model, skinId) {
@@ -16,6 +17,55 @@ const COLORS = {
 };
 
 const OUTFIT_ALIASES = { golden_vip: 'astronaut' };
+
+export function setVehicleOnModel(model, vehicleId) {
+  const id = vehicleId === undefined || vehicleId === null ? 'none' : String(vehicleId);
+  if (id === model.vehicleId && model.vehicleRig) return;
+  if (model.vehicleRig) {
+    model.group.remove(model.vehicleRig.group);
+    model.vehicleRig.group.traverse((obj) => { if (obj.geometry) obj.geometry.dispose(); });
+    model.vehicleRig = null;
+  }
+  model.hoverPhase = model.hoverPhase || Math.random() * Math.PI * 2;
+  model.vehicleId = id && id !== 'none' ? id : 'none';
+  if (model.vehicleId === 'none') return;
+  const built = createVehicleMesh(model.vehicleId);
+  if (!built) { model.vehicleId = 'none'; return; }
+  built.group.position.y = 0;
+  model.bodyMesh.add(built.group);
+  model.vehicleRig = built;
+}
+
+export function updateVehicleRig(model, dt, speed2D) {
+  const rig = model.vehicleRig;
+  if (!rig) return;
+  const def = getVehicleById(model.vehicleId || 'none');
+  if (def.hover) {
+    model.hoverPhase += dt * 2.5;
+    rig.group.position.y = Math.sin(model.hoverPhase) * 0.12 + 0.06;
+    for (const blade of rig.turbines || []) blade.rotation.y += dt * 18;
+  } else {
+    const wheelSpin = speed2D * dt / 0.34;
+    for (const wheel of rig.wheels || []) wheel.rotation.x -= wheelSpin;
+  }
+}
+
+export function applyVehiclePose(model, skateBoostActive = false) {
+  if (!model || !model.limbs || model.vehicleId === 'none' || !model.vehicleRig) return;
+  model.skateBoostActive = !!skateBoostActive;
+  const riding = (model.vehicleId === 'scooter' || model.vehicleId === 'bmx') && !skateBoostActive;
+  if (!riding) return;
+  if (model.limbs.leftArm) {
+    model.limbs.leftArm.rotation.x += (-1.1 - model.limbs.leftArm.rotation.x) * 0.35;
+    model.limbs.rightArm.rotation.x += (-1.1 - model.limbs.rightArm.rotation.x) * 0.35;
+    model.limbs.leftArm.rotation.z += (0.15 - model.limbs.leftArm.rotation.z) * 0.35;
+    model.limbs.rightArm.rotation.z += (-0.15 - model.limbs.rightArm.rotation.z) * 0.35;
+  }
+  if (model.limbs.leftLeg && model.limbs.rightLeg) {
+    model.limbs.leftLeg.rotation.x *= 0.6;
+    model.limbs.rightLeg.rotation.x *= 0.6;
+  }
+}
 
 export class CourierModel {
   constructor(scene, colorScheme = 'blue') {
@@ -129,6 +179,15 @@ export class CourierModel {
       for (const mesh of decor.limbMeshes) mesh.visible = false;
       this.outfitDecor[id] = decor;
     }
+
+    this.vehicleId = 'none';
+    this.vehicleRig = null;
+    this.hoverPhase = Math.random() * Math.PI * 2;
+  }
+
+  updateVehicle(dt, time, speed2D) {
+    updateVehicleRig(this, dt, speed2D);
+    void time;
   }
 
   buildOutfitDecor(id) {
@@ -392,8 +451,20 @@ export class CourierModel {
     this.prevZ = this.group.position.z;
 
     const sway = Math.sin(time * 3) * 0.06 + Math.sin(this.walkPhase) * 0.25 * Math.min(1, speed / 5);
-    
-    if (this.limbs.leftArm && this.limbs.rightArm) {
+
+    if (this.vehicleId && this.vehicleId !== 'none' && !this.skateBoostActive) {
+      if ((this.vehicleId === 'scooter' || this.vehicleId === 'bmx') && this.limbs.leftArm && this.limbs.rightArm) {
+        this.limbs.leftArm.rotation.x = -1.15;
+        this.limbs.rightArm.rotation.x = -1.15;
+      } else if (this.vehicleId === 'hoverboard' && this.limbs.leftArm && this.limbs.rightArm) {
+        this.limbs.leftArm.rotation.z = 0.35;
+        this.limbs.rightArm.rotation.z = -0.35;
+      }
+      if (this.limbs.leftLeg && this.limbs.rightLeg) {
+        this.limbs.leftLeg.rotation.x = 0;
+        this.limbs.rightLeg.rotation.x = 0;
+      }
+    } else if (this.limbs.leftArm && this.limbs.rightArm) {
       this.limbs.leftArm.rotation.x = Math.sin(this.walkPhase) * 0.9 * Math.min(1, speed / 3);
       this.limbs.rightArm.rotation.x = -Math.sin(this.walkPhase) * 0.9 * Math.min(1, speed / 3);
       this.limbs.leftArm.rotation.z = 0.3 + sway;
