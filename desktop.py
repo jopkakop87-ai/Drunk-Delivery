@@ -144,7 +144,26 @@ def apply_update(url):
         if remote_version <= read_local_version():
             return
 
-        zip_url = str(data.get("dist_url") or "").strip()
+        zip_url = None
+        
+        try:
+            api_req = urllib.request.Request(
+                "https://api.github.com/repos/jopkakop87-ai/Drunk-Delivery/releases/latest",
+                headers={"User-Agent": "DrunkDeliveryUpdater"}
+            )
+            with urllib.request.urlopen(api_req, timeout=5) as resp:
+                release_data = json.loads(resp.read().decode("utf-8"))
+            
+            for asset in release_data.get("assets", []):
+                if asset.get("name", "").endswith(".zip"):
+                    zip_url = asset.get("browser_download_url")
+                    break
+        except Exception:
+            pass
+        
+        if not zip_url:
+            zip_url = str(data.get("dist_url") or "").strip()
+        
         if not zip_url:
             return
 
