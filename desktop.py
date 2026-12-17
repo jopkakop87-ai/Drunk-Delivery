@@ -97,16 +97,15 @@ def ensure_index_html():
         os.makedirs(GAME_DATA_DIR, exist_ok=True)
     except OSError:
         pass
-    try:
-        shutil.copytree(bundled, GAME_DATA_DIR, dirs_exist_ok=True)
-    except TypeError:
-        for root, _, files in os.walk(bundled):
-            for name in files:
-                full = os.path.join(root, name)
-                rel = os.path.relpath(full, bundled)
-                target = os.path.join(GAME_DATA_DIR, rel)
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.copy2(full, target)
+    for root, dirs, files in os.walk(bundled):
+        for name in files:
+            if name.lower().endswith(".exe"):
+                continue
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, bundled)
+            target = os.path.join(GAME_DATA_DIR, rel)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copy2(full, target)
 
 
 def ensure_game_data():
@@ -114,12 +113,21 @@ def ensure_game_data():
         return
     bundled = resource_path("dist")
     if not os.path.isdir(GAME_DATA_DIR):
-        shutil.copytree(bundled, GAME_DATA_DIR)
+        os.makedirs(GAME_DATA_DIR, exist_ok=True)
+        for root, dirs, files in os.walk(bundled):
+            for name in files:
+                if name.lower().endswith(".exe"):
+                    continue
+                full = os.path.join(root, name)
+                rel = os.path.relpath(full, bundled)
+                target = os.path.join(GAME_DATA_DIR, rel)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copy2(full, target)
 
 
 def read_local_version():
     try:
-        with open(VERSION_FILE, "r", encoding="utf-8") as f:
+        with open(VERSION_FILE, "r", encoding="utf-8-sig") as f:
             return float(json.load(f).get("version", 1))
     except (OSError, ValueError):
         return 1.0

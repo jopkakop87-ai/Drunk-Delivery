@@ -12,7 +12,7 @@ ZIP_PATH = os.path.join(APP_DIR, "dist.zip")
 
 def bump_version():
     try:
-        with open(VERSION_FILE, "r", encoding="utf-8") as f:
+        with open(VERSION_FILE, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
     except (OSError, ValueError):
         data = {}
@@ -39,17 +39,26 @@ def pack():
 
     if os.path.exists(ZIP_PATH):
         os.remove(ZIP_PATH)
+    
+    file_count = 0
     with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
-        for root, _, files in os.walk(DIST_DIR):
+        for root, dirs, files in os.walk(DIST_DIR):
+            dirs[:] = [d for d in dirs if not d.lower().endswith(('.exe', '.key'))]
+            
             for name in files:
-                if name.lower().endswith(".exe") or name.lower().endswith(".key"):
+                lower_name = name.lower()
+                if (lower_name.endswith(".exe") or 
+                    lower_name.endswith(".key") or 
+                    lower_name.endswith(".zip")):
                     continue
+                
                 full = os.path.join(root, name)
                 rel = os.path.relpath(full, DIST_DIR)
                 zf.write(full, rel)
+                file_count += 1
 
-    size_mb = os.path.getsize(ZIP_PATH) / (1024 * 1024)
-    print(f"Готово: dist.zip ({size_mb:.1f} МБ). Сделайте git push.")
+    size_kb = os.path.getsize(ZIP_PATH) / 1024
+    print(f"Готово: dist.zip ({file_count} файлов, {size_kb:.1f} КБ). Сделайте git push.")
 
 
 if __name__ == "__main__":
